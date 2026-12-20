@@ -4,7 +4,7 @@ import pytest
 
 from qpg.ingest import import_records
 from qpg.models import Question
-from qpg.sources import assemble, extract, pages
+from qpg.sources import assemble
 from qpg.sources.registry import Source
 
 
@@ -106,21 +106,6 @@ def test_assembled_records_import_and_figures_are_flagged(db, policy, src):
     rep = import_records(db, assemble.past_paper(src, n, 2022).records, policy)
     assert rep.added == 2 and rep.flagged == 1 and not rep.errors
     assert {r.status for r in db.query(Question)} == {"approved", "flagged"}
-
-
-def test_request_params_shape(tmp_path):
-    img = tmp_path / "p.jpg"
-    img.write_bytes(b"\xff\xd8fake")
-    s = Source("past-XI", "past_paper", "XI", drive_id="x")
-    p = extract._params(s, img, 3)
-    assert p["model"] == "claude-opus-5-5" and "thinking" not in p
-    assert p["output_config"]["format"]["schema"] is extract.PAST_PAPER_SCHEMA
-    assert p["messages"][0]["content"][0]["type"] == "image"
-
-
-def test_parse_range():
-    assert pages.parse_range("1-3,7,9-", 10) == [1, 2, 3, 7, 9, 10]
-    assert pages.parse_range(None, 3) == [1, 2, 3]
 
 
 # --- exercise locator (rules tested on real OCR snippets from the XI Chemistry book) ---

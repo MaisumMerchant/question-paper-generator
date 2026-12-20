@@ -42,7 +42,6 @@ class QuestionIn(BaseModel):
     parts: list[Part] | None = None
     image: str | None = None
     years_appeared: list[int] = Field(default_factory=list)
-    book_edition_year: int | None = None
     group_tags: list[str] = Field(default_factory=list)
     source: str | None = None
     verified_new_syllabus: bool = False
@@ -115,9 +114,8 @@ class Importer:
             self._pools[key] = (pool, corpus)
         return self._pools[key]
 
-    def _status(self, q: QuestionIn | Question, years: list[int], verified: bool, edition: int | None) -> str:
-        klass = q.klass
-        ok = self.policy.is_new_book(klass, q.subject, years, edition, verified)
+    def _status(self, q: QuestionIn | Question, years: list[int], verified: bool) -> str:
+        ok = self.policy.is_new_book(q.klass, q.subject, years, verified)
         return "approved" if ok else "quarantined"
 
     def add(self, raw: dict | QuestionIn, report: ImportReport) -> None:
@@ -134,7 +132,7 @@ class Importer:
             row.group_tags = sorted(set(row.group_tags) | set(q.group_tags))
             row.verified_new_syllabus = row.verified_new_syllabus or q.verified_new_syllabus
             if row.status == "quarantined":
-                row.status = self._status(row, row.years_appeared, row.verified_new_syllabus, q.book_edition_year)
+                row.status = self._status(row, row.years_appeared, row.verified_new_syllabus)
             report.merged += 1
             report.details.append({"kind": match.kind, "score": round(match.score, 3), "into": row.id})
             return
@@ -149,7 +147,7 @@ class Importer:
             cluster_id = cluster.id
 
         qid = q.id or f"{q.klass}-{_slug(q.subject)}-ch{q.chapter}-{q.section}-{fp.exact_hash[:8]}".lower()
-        status = self._status(q, q.years_appeared, q.verified_new_syllabus, q.book_edition_year)
+        status = self._status(q, q.years_appeared, q.verified_new_syllabus)
         if status == "approved" and q.needs_review:
             status = "flagged"
         row = Question(

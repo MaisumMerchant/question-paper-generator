@@ -7,8 +7,7 @@
     data/extracted/<key>/p0025.json       <- the tool writes one result per page here
     data/extracted/<key>/c0004.json       <- and one per contents page
 
-The result format is the same JSON schema the Claude extractor uses, so
-`qpg sources assemble` works the same whichever tool read the pages.
+The prompts and result formats are in prompts.py.
 """
 
 from __future__ import annotations
@@ -17,7 +16,7 @@ import json
 import shutil
 
 from . import pages as pagemod
-from .extract import (BOOK_SCHEMA, BOOK_SYSTEM, CONTENTS_SCHEMA, CONTENTS_SYSTEM, PAST_PAPER_SCHEMA,
+from .prompts import (BOOK_SCHEMA, BOOK_SYSTEM, CONTENTS_SCHEMA, CONTENTS_SYSTEM, PAST_PAPER_SCHEMA,
                       PAST_PAPER_SYSTEM)
 from .locate import load_plan
 from .registry import DATA_DIR, Source

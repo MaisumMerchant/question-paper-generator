@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pypdfium2 as pdfium
 
-# Claude downsizes anything with a long edge above ~1568 px, so render at that.
+# Long edge in px: sharp enough for formulas, small enough for vision tools (~1568 px max).
 LONG_EDGE_PX = 1568
 JPEG_QUALITY = 85
 
@@ -41,18 +41,3 @@ def render(pdf: Path, pages_dir: Path, numbers: list[int] | None = None, force: 
     finally:
         doc.close()
     return out
-
-
-def parse_range(spec: str | None, total: int) -> list[int]:
-    """'1-5,9,12-' -> [1,2,3,4,5,9,12..total]. None/'' -> every page."""
-    if not spec:
-        return list(range(1, total + 1))
-    pages: set[int] = set()
-    for part in spec.split(","):
-        part = part.strip()
-        if "-" in part:
-            a, b = part.split("-", 1)
-            pages.update(range(int(a or 1), int(b or total) + 1))
-        elif part:
-            pages.add(int(part))
-    return sorted(p for p in pages if 1 <= p <= total)

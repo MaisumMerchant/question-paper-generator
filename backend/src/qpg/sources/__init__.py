@@ -1,1 +1,1 @@
-"""Question sources: download, render pages, extract with Claude vision, assemble records."""
+"""Question sources: download, find exercise pages, hand pages to a vision tool, assemble records."""

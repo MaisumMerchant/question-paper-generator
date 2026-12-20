@@ -25,20 +25,18 @@ class EditionPolicy:
         klass: str,
         subject: str,
         years_appeared: list[int],
-        book_edition_year: int | None = None,
         verified_new_syllabus: bool = False,
     ) -> bool:
+        """New-book questions: from a current STBB book, or asked in an exam in the cutoff year or later."""
         if verified_new_syllabus:
             return True
         cut = self.cutoff(klass, subject)
-        if book_edition_year is not None and book_edition_year >= cut:
-            return True
         return any(y >= cut for y in years_appeared)
 
 
 def load(path: Path | None = None) -> EditionPolicy:
     data = yaml.safe_load(Path(path or settings.EDITIONS_FILE).read_text(encoding="utf-8")) or {}
-    return EditionPolicy(int(data.get("default_cutoff", 2023)), data.get("subjects") or {})
+    return EditionPolicy(int(data.get("default_cutoff", 2022)), data.get("subjects") or {})
 
 
 @lru_cache(maxsize=1)

@@ -88,64 +88,6 @@ def cmd_src_status(args: argparse.Namespace) -> int:
     return 0
 
 
-def _page_selection(args, srcs):
-    from .sources import pages
-
-    out = []
-    for s in srcs:
-        if not s.pdf.exists():
-            raise SystemExit(f"{s.key} is not downloaded; run: qpg sources download {s.key}")
-        out.append((s, pages.parse_range(args.pages, pages.page_count(s.pdf))))
-    return out
-
-
-def cmd_src_extract(args: argparse.Namespace) -> int:
-    from .sources import extract
-
-    total = extract.Usage()
-    for s, numbers in _page_selection(args, _sources(args)[1]):
-        u = extract.run_pages(s, numbers, force=args.force)
-        total.pages += u.pages
-        total.input_tokens += u.input_tokens
-        total.output_tokens += u.output_tokens
-        total.errors += u.errors
-    print(total.summary())
-    for e in total.errors:
-        print("  !", e)
-    return 1 if total.errors else 0
-
-
-def cmd_src_batch(args: argparse.Namespace) -> int:
-    from .sources import extract
-
-    ids = extract.submit_batch(_page_selection(args, _sources(args)[1]), force=args.force)
-    print("batches:", ", ".join(ids) or "nothing to do")
-    print("when done (usually within an hour): qpg sources collect")
-    return 0
-
-
-def cmd_src_collect(args: argparse.Namespace) -> int:
-    from .sources import extract, registry
-
-    reg = registry.load()
-    pending = [b for b, v in extract._load_batches().items() if v.get("status") != "collected"]
-    ids = args.batch_ids or pending
-    if not ids:
-        print("no batches waiting")
-    status = 0
-    for bid in ids:
-        try:
-            u = extract.collect_batch(bid, reg.sources)
-        except RuntimeError as e:
-            print(e)
-            status = 1
-            continue
-        print(f"{bid}: {u.pages} pages, ${u.cost(batch=True):.2f}, {len(u.errors)} error(s)")
-        for e in u.errors[:20]:
-            print("  !", e)
-    return status
-
-
 def cmd_src_assemble(args: argparse.Namespace) -> int:
     from .ingest import import_records
     from .sources import assemble, chapters, locate, pages, registry
@@ -272,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
     s = with_sources(ssub.add_parser("status", help="pages and extraction progress per source"))
     s.set_defaults(fn=cmd_src_status)
 
-    s = with_sources(ssub.add_parser("locate", help="find exercise pages in books with local OCR (free)"))
+    s = with_sources(ssub.add_parser("locate", help="find exercise and contents pages in books with local OCR"))
     s.add_argument("--workers", type=int, default=6)
     s.add_argument("--force", action="store_true", help="re-run OCR instead of using the cache")
     s.set_defaults(fn=cmd_src_locate)
@@ -283,20 +225,6 @@ def main(argv: list[str] | None = None) -> int:
 
     s = with_sources(ssub.add_parser("validate", help="check result files written by an outside tool"))
     s.set_defaults(fn=cmd_src_validate)
-
-    s = with_sources(ssub.add_parser("extract", help="extract pages now with direct API calls (full price; for pilots)"))
-    s.add_argument("--pages", help="e.g. 1-5,9 (default: all pages)")
-    s.add_argument("--force", action="store_true", help="redo pages already extracted")
-    s.set_defaults(fn=cmd_src_extract)
-
-    s = with_sources(ssub.add_parser("batch", help="queue pages on the Batches API (half price)"))
-    s.add_argument("--pages", help="e.g. 1-5,9 (default: all pages)")
-    s.add_argument("--force", action="store_true", help="redo pages already extracted")
-    s.set_defaults(fn=cmd_src_batch)
-
-    s = ssub.add_parser("collect", help="save results of finished batches")
-    s.add_argument("batch_ids", nargs="*")
-    s.set_defaults(fn=cmd_src_collect)
 
     s = with_sources(ssub.add_parser("chapters", help="chapter list per class/subject from contents pages"))
     s.add_argument("--list", action="store_true", help="print every chapter title")

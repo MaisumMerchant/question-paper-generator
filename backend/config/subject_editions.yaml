@@ -1,56 +1,14 @@
-# New-book cutoff per class and subject.
+# New-book cutoff.
 #
-# A question enters the bank as "approved" only if one of these holds:
-#   - it appeared in an exam in `cutoff` or later (years_appeared), or
-#   - its source book edition is `cutoff` or later (book_edition_year), or
-#   - it is marked verified_new_syllabus: true by hand.
+# A question enters the bank as "approved" if it comes from a current STBB book
+# (verified_new_syllabus) or appeared in an exam in the cutoff year or later.
 # Anything else is stored as "quarantined": kept for reference, never used in papers.
 #
-# STBB's e-book portal (ebooks.stbb.edu.pk) shows no edition year on any book
-# page, so these years are set by policy: 2022 onward, as decided for the
-# 10-year compilations (raise a subject to 2023 if its 2022 paper still
-# followed the old book). `stbb_book_id` is the
-# English-medium book on that portal (book.php?id=N), for the ingestion pipeline.
+# 2022 onward for every subject. If a subject's 2022 paper still followed the old
+# book, raise just that subject, e.g.:
+#
+# subjects:
+#   XI:
+#     Physics: { cutoff: 2023 }
 
 default_cutoff: 2022
-
-subjects:
-  IX:
-    Physics:   { cutoff: 2022, stbb_book_id: 174 }
-    Chemistry: { cutoff: 2022, stbb_book_id: 195 }
-    Biology:   { cutoff: 2022, stbb_book_id: 117 }
-    Computer:  { cutoff: 2022, stbb_book_id: 121 }
-    Maths:     { cutoff: 2022, stbb_book_id: 180 }
-    English:   { cutoff: 2022, stbb_book_id: 147 }
-    Urdu:      { cutoff: 2022, stbb_book_id: 22 }
-    Sindhi:    { cutoff: 2022, stbb_book_id: 211 }
-    Islamiat:  { cutoff: 2022, stbb_book_id: 265 }   # Islamiyat IX-X (Urdu medium)
-    PST:       { cutoff: 2022, stbb_book_id: 183 }
-  X:
-    Physics:   { cutoff: 2022, stbb_book_id: 202 }
-    Chemistry: { cutoff: 2022, stbb_book_id: 198 }
-    Biology:   { cutoff: 2022, stbb_book_id: 188 }
-    Computer:  { cutoff: 2022, stbb_book_id: 204 }
-    Maths:     { cutoff: 2022, stbb_book_id: 205 }
-    English:   { cutoff: 2022, stbb_book_id: 201 }
-    Sindhi:    { cutoff: 2022, stbb_book_id: 211 }
-    Islamiat:  { cutoff: 2022, stbb_book_id: 265 }
-    PST:       { cutoff: 2022, stbb_book_id: 235 }
-  XI:
-    Physics:   { cutoff: 2022, stbb_book_id: 221 }
-    Chemistry: { cutoff: 2022, stbb_book_id: 206 }
-    Biology:   { cutoff: 2022, stbb_book_id: 219 }
-    Computer:  { cutoff: 2022, stbb_book_id: 324 }
-    Maths:     { cutoff: 2022, stbb_book_id: 207 }
-    English:   { cutoff: 2022, stbb_book_id: 203 }
-    Urdu:      { cutoff: 2022, stbb_book_id: 214 }
-    Islamiat:  { cutoff: 2022, stbb_book_id: 266 }
-  XII:
-    Physics:   { cutoff: 2022, stbb_book_id: 215 }
-    Chemistry: { cutoff: 2022, stbb_book_id: 218 }
-    Biology:   { cutoff: 2022, stbb_book_id: 228 }
-    Computer:  { cutoff: 2022, stbb_book_id: 326 }
-    Maths:     { cutoff: 2022, stbb_book_id: 225 }
-    English:   { cutoff: 2022, stbb_book_id: 327 }
-    Urdu:      { cutoff: 2022, stbb_book_id: 216 }
-    PST:       { cutoff: 2022 }
