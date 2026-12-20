@@ -35,15 +35,6 @@ SUBJECTS = {
     "PAK STUDIES": "PST",
     "PAK STUD": "PST",
 }
-# Urdu-script headers: (subject, language). Matched by containment.
-SCRIPT_SUBJECTS = [
-    ("مطالعہ پاکستان", "PST", "ur"),
-    ("اسلامیات", "Islamiat", "ur"),
-    ("اردو", "Urdu", "ur"),
-    ("اُردو", "Urdu", "ur"),
-    ("سنڌي", "Sindhi", "sd"),
-    ("سندهي", "Sindhi", "sd"),
-]
 _ARABIC_SCRIPT = re.compile(r"[\u0600-\u06FF]")
 
 SECTION_FOR_BOOK_TYPE = {"mcq": "A", "short": "B", "numerical": "B", "long": "C"}
@@ -53,10 +44,8 @@ DEFAULT_MARKS = {"A": 1, "B": 4, "C": 10}
 
 
 def subject_and_language(header: str) -> tuple[str | None, str]:
-    """"COMP. STUD." -> Computer; "COMPUTER (VB)" -> Computer; "اردو (لازمی)" -> Urdu, ur."""
-    for word, subject, lang in SCRIPT_SUBJECTS:
-        if word in header:
-            return subject, lang
+    """"COMP. STUD." -> Computer; "COMPUTER (VB)" -> Computer. Headers in Urdu or
+    Sindhi script are kept as written, with language "ur" (both are skipped)."""
     lang = "ur" if _ARABIC_SCRIPT.search(header) else "en"
     h = re.sub(r"\(.*?\)", " ", header.upper())
     h = " ".join(re.sub(r"[^A-Z ]", " ", h).split())
@@ -98,7 +87,7 @@ def _pages(src: Source, total: int, report: AssembleReport, wanted: set[int] | N
 
 
 def _record(src: Source, subject: str, chapter: int, title: str, section: str, q: dict, page: int,
-            years: list[int], book: bool, language: str = "en") -> dict:
+            years: list[int], book: bool) -> dict:
     options = [o for o in q.get("options", []) if o.strip()]
     qtype = "mcq" if options else ("short" if section == "A" else TYPE_FOR_SECTION[section])
     rec = {
@@ -109,7 +98,7 @@ def _record(src: Source, subject: str, chapter: int, title: str, section: str, q
         "section": section,
         "type": qtype,
         "marks": DEFAULT_MARKS[section],
-        "language": language,
+        "language": "en",
         "stem": q["stem"].strip(),
         "options": options or None,
         "years_appeared": years,
@@ -169,13 +158,16 @@ def past_paper(src: Source, total_pages: int, min_year: int) -> AssembleReport:
             if not subject:
                 rep.skipped["no subject"] += len(questions)
                 continue
+            if language != "en":  # the bank is English-medium only
+                rep.skipped["not English"] += len(questions)
+                continue
             if not chapter:
                 rep.skipped["no chapter"] += len(questions)
                 continue
             if not year:  # "important questions from new book": short unless MCQ
                 for q in questions:
                     sec = "A" if any(o.strip() for o in q.get("options", [])) else "B"
-                    last = _record(src, subject, chapter, title, sec, q, page, [], book=False, language=language)
+                    last = _record(src, subject, chapter, title, sec, q, page, [], book=False)
                     rep.records.append(last)
                 last_year = 0
                 continue
@@ -184,8 +176,7 @@ def past_paper(src: Source, total_pages: int, min_year: int) -> AssembleReport:
                 continue
             last_year = year
             for q in questions:
-                last = _record(src, subject, chapter, title, section, q, page, [year], book=False,
-                               language=language)
+                last = _record(src, subject, chapter, title, section, q, page, [year], book=False)
                 pending.append((last, year))
 
     for rec, year in pending:
