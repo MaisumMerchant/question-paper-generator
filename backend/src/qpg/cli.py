@@ -164,8 +164,13 @@ def cmd_src_validate(args: argparse.Namespace) -> int:
 def cmd_src_chapters(args: argparse.Namespace) -> int:
     from .sources import chapters
 
+    from .sources import locate
+
     books = [s for s in _sources(args)[1] if s.kind == "book"]
     table = chapters.collect(books)
+    for s in books:  # re-plan from the cached OCR with the new chapter list
+        if locate.ocr_cache(s).exists():
+            locate.locate(s)
     for klass, subjects in table.items():
         print(f"Class {klass}")
         for subject, chs in subjects.items():

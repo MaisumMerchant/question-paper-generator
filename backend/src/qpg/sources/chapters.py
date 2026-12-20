@@ -7,12 +7,22 @@ The outside tool writes data/extracted/<book>/cNNNN.json (one per contents page)
       Physics:
         - {number: 1, title: Physical Quantities and Measurement, start_page: 1}
 
-Assembly fills a question's missing chapter title from this list.
+Books whose parts restart their numbering (English: Prose 1-10, Poetry 1-7,
+Play 1-4) are numbered straight through in book order; `printed` keeps the
+book's own number.
+
+The contents also give each chapter's printed start page. The gap between
+printed and PDF page numbers is found from the chapter openers and from
+contents titles seen at the top of pages, so every exercise page gets the
+chapter it really belongs to (`page_chapters`). Assembly uses this, and fills
+missing chapter titles from the list.
 """
 
 from __future__ import annotations
 
 import json
+import re
+from collections import Counter
 from pathlib import Path
 
 import yaml
@@ -48,9 +58,12 @@ def book_chapters(src: Source) -> list[dict]:
             if ch.get("topics"):
                 entry["topics"] = [" ".join(t.split()) for t in ch["topics"] if t.strip()]
             out.append(entry)
-    # Unnumbered units (some English books) are numbered in book order.
-    if out and all(e["number"] == 0 for e in out):
+    # Numbers that restart per part, or are missing, become book order.
+    numbers = [e["number"] for e in out]
+    if len(set(numbers)) != len(numbers) or 0 in numbers:
         for i, e in enumerate(out, 1):
+            if e["number"]:
+                e["printed"] = e["number"]
             e["number"] = i
     return out
 
@@ -92,6 +105,93 @@ def fill_titles(records: list[dict], table: dict) -> int:
                 r["chapter_title"] = t
                 n += 1
     return n
+
+
+MAX_OFFSET = 30  # front matter pages before printed page 1
+
+
+def _letters(text: str) -> str:
+    return re.sub(r"[^a-z]", "", text.lower())
+
+
+def page_offset(chs: list[dict], texts: dict[int, str], openers: list[int]) -> int | None:
+    """PDF page = printed page + offset. Votes: a chapter opener on PDF page o for
+    a chapter starting on printed page s, and a contents title found in the top
+    of PDF page n. The offset needs at least two votes."""
+    starts = [c["start_page"] for c in chs if c.get("start_page")]
+    votes: Counter[int] = Counter()
+    for o in openers:
+        for s in starts:
+            if 0 <= o - s <= MAX_OFFSET:
+                votes[o - s] += 1
+    tops = {n: _letters(t) for n, t in texts.items()}
+    for c in chs:
+        s, key = c.get("start_page"), _letters(c["title"])[:18]
+        if not s or len(key) < 6:
+            continue
+        for n in range(s, s + MAX_OFFSET + 1):
+            if key in tops.get(n, ""):
+                votes[n - s] += 1
+                break
+    if not votes:
+        return None
+    off, n = votes.most_common(1)[0]
+    return off if n >= 2 else None
+
+
+def page_chapters(chs: list[dict], offset: int, pages: list[int]) -> dict[int, int]:
+    """Chapter number of each PDF page, from the contents start pages."""
+    bounds = sorted((c["start_page"] + offset, c["number"]) for c in chs if c.get("start_page"))
+    out = {}
+    for n in pages:
+        current = None
+        for first, number in bounds:
+            if first <= n:
+                current = number
+        if current is not None:
+            out[n] = current
+    return out
+
+
+FALLBACK_PAGES = 2  # a chapter's exercise is on its last pages
+
+
+def refine(plan, chs: list[dict], texts: dict[int, str]) -> int | None:
+    """Use the book's contents to correct a locator plan in place:
+
+    - every exercise page gets its chapter from the contents start pages; a
+      chapter number printed in the page's running header still wins (it is
+      the page itself speaking), except in books renumbered here
+    - a chapter left without exercise pages (rotated scans, odd layouts) gets
+      its last FALLBACK_PAGES pages, where its exercise is
+    Returns the page offset, or None when it cannot be found (plan unchanged)."""
+    from .locate import header_chapter
+
+    offset = page_offset(chs, texts, plan.openers)
+    if offset is None:
+        return None
+    numbers = {c["number"] for c in chs}
+    renumbered = any("printed" in c for c in chs)
+    dated = [c for c in chs if c.get("start_page")]
+    for i, c in enumerate(dated[:-1]):  # the last chapter's end is not known
+        if c["number"] in plan.chapter_of.values() and _has_pages(plan, c, dated[i + 1], offset):
+            continue
+        last = dated[i + 1]["start_page"] + offset - 1
+        for n in range(last - FALLBACK_PAGES + 1, last + 1):
+            if n in texts and n not in plan.chapter_of and n not in plan.openers:
+                plan.pages.append(n)
+                plan.chapter_of[n] = c["number"]
+    plan.pages.sort()
+    mapped = page_chapters(chs, offset, plan.pages)
+    for n in plan.pages:
+        h = None if renumbered else header_chapter(texts.get(n, ""))
+        plan.chapter_of[n] = h if h in numbers else mapped.get(n, plan.chapter_of.get(n))
+    return offset
+
+
+def _has_pages(plan, c: dict, nxt: dict, offset: int) -> bool:
+    first, last = c["start_page"] + offset, nxt["start_page"] + offset - 1
+    return any(first <= n <= last for n in plan.pages)
 
 
 def _class_key(k: str) -> int:

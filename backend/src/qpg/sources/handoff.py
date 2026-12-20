@@ -112,6 +112,10 @@ def export(src: Source, force: bool = False) -> int:
             hint["chapter_number_hint"] = chapters[n]
         todo.append(hint)
     contents = _export_contents(src, folder, force)
+    keep = {f"p{h['page']:04d}.jpg" for h in todo} | {f"c{n:04d}.jpg" for n in contents}
+    for stale in folder.glob("*.jpg"):  # pages the plan no longer wants
+        if stale.name not in keep:
+            stale.unlink()
     manifest = {"key": src.key, "kind": src.kind, "class": src.klass, "subject": src.subject,
                 "output_dir": f"data/extracted/{src.key}", "pages": todo, "contents_pages": contents}
     (folder / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")

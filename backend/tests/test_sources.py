@@ -300,3 +300,51 @@ def test_handoff_exports_contents_pages(tmp_path, monkeypatch):
     assert len(problems) == 1 and "c0002" in problems[0] and "title" in problems[0]
     (s.extracted_dir / "c0002.json").write_text(json.dumps({"is_contents": True, "chapters": []}))
     assert handoff.export(s) == 3 and not (folder / "c0002.jpg").exists()
+
+
+def test_locator_end_matter_and_option_styles():
+    assert locate.is_end_matter("ANSWERS | Exercise 1.1 | (ij) 1 | (i) -1")
+    assert locate.is_end_matter("Teacher Guide | Topic Breakdown&Suggested Time:")
+    assert not locate.is_end_matter("Unit5:Applications | 3.Provideshort answers to thefollowingquestions.")
+    texts = {
+        10: "Unit 2 | Exercise | 1. Choose the correct answer | (a) one | (b) two | (c) three",
+        11: "ANSWERS | Exercise 1.1 | (i) 1 | (ii) -1",
+        12: "Exercise 2.1 | (i) 4 | (ii) 3",  # answer key pages restating exercise numbers
+    }
+    assert locate.plan(texts).pages == [10]
+    assert locate.is_exercise_page("Unit 19: | Atomic Structure | 5. The maximum mass of an atom is in: "
+                                   "| a)nucleus | b) | neutrons | c)protons | d) | electrons")
+    assert locate.is_exercise_page("viii) | 'break' statement is used with | a. if | b. switch | c. for | d. while")
+    assert not locate.is_exercise_page("Unit 10: | Step 1: Write down the known quantities | (a)v=4 | i.T=? "
+                                       "| ii.f=? | (b)A=? | (c) x")
+    assert locate.is_opener("Unit - 11 | Sound | StudentsLearning Outeomes(SLOs) | Shah Jahan Masjid")
+
+
+def test_chapters_renumber_offset_and_refine(tmp_path, monkeypatch):
+    from qpg.sources import chapters
+
+    monkeypatch.setattr("qpg.sources.registry.DATA_DIR", tmp_path)
+    s = Source("book-XI-English", "book", "XI", subject="English", stbb_id=203)
+    s.extracted_dir.mkdir(parents=True)
+
+    def ch(n, title, page, part=""):
+        return {"number": n, "title": title, "part": part, "start_page": page, "topics": []}
+
+    (s.extracted_dir / "c0004.json").write_text(json.dumps({"is_contents": True, "chapters": [
+        ch(1, "Democratic Citizenship", 1, "Prose"), ch(2, "Preservation of Nature", 17, "Prose"),
+        ch(1, "Ozymandias", 30, "Poetry"), ch(2, "Lucy Gray", 34, "Poetry")]}))
+    chs = chapters.book_chapters(s)
+    assert [(c["number"], c.get("printed")) for c in chs] == [(1, 1), (2, 2), (3, 1), (4, 2)]
+
+    # PDF page = printed + 7: titles seen at the top of PDF pages 8, 24, 37.
+    texts = {n: "running text" for n in range(1, 45)}
+    texts.update({8: "Unit | DEMOCRATIC CITIZENSHIP | 1", 24: "PRESERVATION OF NATURE | Unit 2",
+                  37: "OZYMANDIAS | Percy Bysshe Shelley"})
+    assert chapters.page_offset(chs, texts, openers=[]) == 7
+    assert chapters.page_chapters(chs, 7, [20, 23, 24, 40, 41]) == {20: 1, 23: 1, 24: 2, 40: 3, 41: 4}
+
+    plan = locate.ExercisePlan(pages=[22, 23], chapter_of={22: 1, 23: 1})
+    assert chapters.refine(plan, chs, texts) == 7
+    # chapters 2 and 3 had no exercise pages: their last two pages are added
+    assert plan.pages == [22, 23, 35, 36, 39, 40]
+    assert plan.chapter_of == {22: 1, 23: 1, 35: 2, 36: 2, 39: 3, 40: 3}

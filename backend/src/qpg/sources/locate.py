@@ -38,21 +38,23 @@ _EXERCISE = re.compile(r"ercises?|review\s*questions|end\s*of\s*(unit|chapter)\s
 _SUBHEADING = re.compile(
     r"multiple\s*choice\s*questions|short\s*(answer\s*)?questions|long\s*(answer\s*)?questions"
     r"|numerical\s*(questions|problems)|choose\s*the\s*correct|comprehensive\s*questions"
-    r"|encircle\s*the\s*correct|respond\s*the\s*following|section\s*\(?\s*[a-d]\s*\)?\s*:"
+    r"|encircle\s*the\s*correct|respond\s*(?:to\s*)?the\s*following|numericals?\s*:|section\s*\(?\s*[a-d]\s*\)?\s*:"
     r"|[cse]rqs\b|provide\s*short|answer\s*the\s*following|give\s*short\s*answers"
     r"|(?:^|\|)\s*[A-D]\s*[.)]\s*(?:identify|answer|fill|match|choose|encircle|respond|write|tick|give|define)",
     re.I)
 # The page just before an exercise: its banner and first MCQs may sit below the OCR'd top.
 _LEAD_IN = re.compile(r"summary|concept\s*map|career\s*opportunities|key\s*points", re.I)
 LEAD_IN_WINDOW = 3
-_OPTION = re.compile(r"\(\s*[a-d]\s*\)", re.I)
-# An item number: "(iv)", "viii)", or "4." / "12)" at the start of an OCR item.
-_ITEM = re.compile(r"(?:\(\s*|(?:^|\|)\s*)(?:i{1,3}|iv|vi{0,3}|ix|xi{0,3}|xiv|xv)\s*\)"
+# MCQ option labels: "(a)", or "a)" / "a." starting an OCR item (lower case: "A." is a section).
+_OPTION = re.compile(r"\(\s*[a-dA-D]\s*\)|(?:^|\|)\s*[a-d]\s*[.)]")
+# An item number: "(iv)", "viii)", "iV.", or "4." / "12)" at the start of an OCR item.
+_ITEM = re.compile(r"\(\s*(?:i{1,3}|iv|vi{0,3}|ix|xi{0,3}|xiv|xv)\s*\)"
+                   r"|(?:^|\|)\s*(?:i{1,3}|iv|vi{0,3}|ix|xi{0,3}|xiv|xv)\s*[.)]"
                    r"|(?:^|\|)\s*\d{1,2}\s*[.)]\s*[A-Za-z]", re.I)
-_NOT_EXERCISE = re.compile(r"example|fig\s*\.?\s*\d|activity|solution", re.I)
+_NOT_EXERCISE = re.compile(r"example|fig\s*\.?\s*\d|activity|solution|step\s*\d", re.I)
 _OPENER_FURNITURE = re.compile(
     # "Teaching Periods" is often misread ("TeaebiugPeriods"), so only "periods".
-    r"periods|students\s*will\s*be\s*able|learning\s*outcomes|introduction|major\s*concept"
+    r"periods|students\s*will\s*be\s*able|learning\s*out|slos\b|introduction|major\s*concept"
     r"|you\s*will\s*learn", re.I)
 _OPENER_LAYOUT = re.compile(
     r"(?:^|\|)\s*(?:(\d{1,2})\s*\|\s*(?:unit|chapter)|(?:unit|chapter)\s*\|\s*(\d{1,2}))\s*(?:\||$)", re.I)
@@ -62,6 +64,9 @@ _DIGITS = str.maketrans("lIiOo", "11100")
 MAX_CHAPTER = 40
 _CHAPTER = re.compile(r"\b(chapter|unit)\b", re.I)
 _BACK_MATTER = re.compile(r"glossary|index|bibliography|answers?\s*keys?|answers?\s*to\s*(?:exercises|mcqs|problems|numericals|self)|appendix|references", re.I)
+# Book-end sections full of "Exercise 1.1" / MCQ-like lines: nothing after them is an
+# exercise until the next chapter opener.
+_END_MATTER = re.compile(r"^\s*answers?\s*(?:\||$)|answers?\s*keys?|appendix|teach\w*\s*guide", re.I)
 _SQUASH = re.compile(r"(?<=[a-z])(?=[A-Z])")  # "MultipleChoiceQuestions" -> "Multiple Choice Questions"
 
 
@@ -170,9 +175,13 @@ def is_exercise_page(text: str) -> bool:
 
 
 def is_back_matter(text: str) -> bool:
-    """A glossary / index / answers heading in the first two OCR items (a heading,
-    not "provide short answers to the following" inside an exercise)."""
-    return bool(_BACK_MATTER.search(_norm(" | ".join(text.split(" | ")[:2]))))
+    """A glossary / index / answers heading in the first OCR items, after any
+    running header (a heading, not "provide short answers to the following")."""
+    return bool(_BACK_MATTER.search(_norm(" | ".join(text.split(" | ")[:3])))) or is_end_matter(text)
+
+
+def is_end_matter(text: str) -> bool:
+    return bool(_END_MATTER.search(_norm(" | ".join(text.split(" | ")[:2]))))
 
 
 _CONTENTS_HEAD = re.compile(r"contents?\b", re.I)
@@ -208,6 +217,7 @@ def plan(texts: dict[int, str]) -> ExercisePlan:
     p = ExercisePlan()
     chapter = 0
     run_left = 0
+    in_end_matter = False
     openers: set[int] = set()
 
     def add(n: int) -> None:
@@ -228,9 +238,13 @@ def plan(texts: dict[int, str]) -> ExercisePlan:
             p.openers.append(n)
             openers.add(n)
             run_left = 0
+            in_end_matter = False
             continue
         if is_back_matter(t):
             run_left = 0
+            in_end_matter = in_end_matter or is_end_matter(t)
+            continue
+        if in_end_matter:
             continue
         if is_exercise_start(t):
             p.starts.append(n)
@@ -266,7 +280,15 @@ def plan_path(src: Source) -> Path:
 
 
 def locate(src: Source, workers: int = 4, force: bool = False) -> ExercisePlan:
-    p = plan(ocr_tops(src, workers, force))
+    """Plan a book's exercise pages; with its chapter list (config/chapters.yaml)
+    the plan is corrected from the contents (chapters.refine)."""
+    from . import chapters
+
+    texts = ocr_tops(src, workers, force)
+    p = plan(texts)
+    chs = chapters.load().get(src.klass, {}).get(src.subject or "", [])
+    if chs:
+        chapters.refine(p, chs, texts)
     out = plan_path(src)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(p.as_dict(), indent=1), encoding="utf-8")
