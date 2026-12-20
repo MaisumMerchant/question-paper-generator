@@ -1,0 +1,55 @@
+# New-book cutoff per class and subject.
+#
+# A question enters the bank as "approved" only if one of these holds:
+#   - it appeared in an exam in `cutoff` or later (years_appeared), or
+#   - its source book edition is `cutoff` or later (book_edition_year), or
+#   - it is marked verified_new_syllabus: true by hand.
+# Anything else is stored as "quarantined": kept for reference, never used in papers.
+#
+# STBB's e-book portal (ebooks.stbb.edu.pk) shows no edition year on any book
+# page, so these years are set by policy: 2023 by default, moved to 2022 where
+# the 2022 papers are known to follow the new book. `stbb_book_id` is the
+# English-medium book on that portal (book.php?id=N), for the ingestion pipeline.
+
+default_cutoff: 2023
+
+subjects:
+  IX:
+    Physics:   { cutoff: 2023, stbb_book_id: 174 }
+    Chemistry: { cutoff: 2023, stbb_book_id: 195 }
+    Biology:   { cutoff: 2023, stbb_book_id: 117 }
+    Computer:  { cutoff: 2023, stbb_book_id: 121 }
+    Maths:     { cutoff: 2023, stbb_book_id: 180 }
+    English:   { cutoff: 2023, stbb_book_id: 147 }
+    Urdu:      { cutoff: 2023, stbb_book_id: 22 }
+    Sindhi:    { cutoff: 2023, stbb_book_id: 211 }
+    Islamiat:  { cutoff: 2023, stbb_book_id: 265 }   # Islamiyat IX-X (Urdu medium)
+    PST:       { cutoff: 2023, stbb_book_id: 183 }
+  X:
+    Physics:   { cutoff: 2023, stbb_book_id: 202 }
+    Chemistry: { cutoff: 2023, stbb_book_id: 198 }
+    Biology:   { cutoff: 2023, stbb_book_id: 188 }
+    Computer:  { cutoff: 2023, stbb_book_id: 204 }
+    Maths:     { cutoff: 2023, stbb_book_id: 205 }
+    English:   { cutoff: 2023, stbb_book_id: 201 }
+    Sindhi:    { cutoff: 2023, stbb_book_id: 211 }
+    Islamiat:  { cutoff: 2023, stbb_book_id: 265 }
+    PST:       { cutoff: 2023, stbb_book_id: 235 }
+  XI:
+    Physics:   { cutoff: 2023, stbb_book_id: 221 }
+    Chemistry: { cutoff: 2023, stbb_book_id: 206 }
+    Biology:   { cutoff: 2023, stbb_book_id: 219 }
+    Computer:  { cutoff: 2023, stbb_book_id: 324 }
+    Maths:     { cutoff: 2023, stbb_book_id: 207 }
+    English:   { cutoff: 2023, stbb_book_id: 203 }
+    Urdu:      { cutoff: 2023, stbb_book_id: 214 }
+    Islamiat:  { cutoff: 2023, stbb_book_id: 266 }
+  XII:
+    Physics:   { cutoff: 2023, stbb_book_id: 215 }
+    Chemistry: { cutoff: 2023, stbb_book_id: 218 }
+    Biology:   { cutoff: 2023, stbb_book_id: 228 }
+    Computer:  { cutoff: 2023, stbb_book_id: 326 }
+    Maths:     { cutoff: 2023, stbb_book_id: 225 }
+    English:   { cutoff: 2023, stbb_book_id: 327 }
+    Urdu:      { cutoff: 2023, stbb_book_id: 216 }
+    PST:       { cutoff: 2023 }

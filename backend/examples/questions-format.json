@@ -1,0 +1,44 @@
+[
+  {
+    "class": "XI",
+    "subject": "Physics",
+    "chapter": 10,
+    "chapter_title": "Current Electricity",
+    "section": "B",
+    "type": "short",
+    "marks": 4,
+    "language": "en",
+    "stem": "A 20 m wire of area 1 mm^2 has resistance 5 ohm. Find its conductivity.",
+    "years_appeared": [2024, 2025],
+    "group_tags": ["PE,PM"],
+    "source": "format example"
+  },
+  {
+    "class": "XI",
+    "subject": "Physics",
+    "chapter": 10,
+    "section": "A",
+    "type": "mcq",
+    "marks": 1,
+    "stem": "The SI unit of conductivity is:",
+    "options": ["ohm m", "S m^{-1}", "ohm", "S m"],
+    "years_appeared": [2023],
+    "source": "format example"
+  },
+  {
+    "class": "XI",
+    "subject": "Physics",
+    "chapter": 10,
+    "section": "C",
+    "type": "long",
+    "marks": 10,
+    "stem": "Kirchhoff's rules.",
+    "parts": [
+      {"label": "(a)", "text": "State Kirchhoff's two rules and explain the physical basis of each.", "marks": 6},
+      {"label": "(b)", "text": "Use them to find the current in each branch of the given network.", "marks": 4}
+    ],
+    "image": "images/xi-physics-kirchhoff-network.svg",
+    "years_appeared": [2025],
+    "source": "format example"
+  }
+]

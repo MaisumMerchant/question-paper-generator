@@ -1,0 +1,187 @@
+"""Render a paper to the review PDF (A4 portrait) and the 2-up print PDF.
+
+Auto-fit: try font sizes from MAX_PT down to MIN_PT and keep the largest one
+whose layout fits `target_pages`. Questions are atomic (never split), but no
+page break is forced between sections, so Section B starts on Page 1 whenever
+there is room. If even MIN_PT overflows, the paper is rendered at MIN_PT on as
+many pages as it needs and flagged `overflow`.
+"""
+
+from __future__ import annotations
+
+import html
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+from markupsafe import Markup
+
+from .. import settings
+from ..builder import Blueprint
+from ..models import Question
+from ..normalize import RTL_LANGUAGES
+from .impose import impose_2up
+
+settings.ensure_gtk_on_windows()
+import weasyprint  # noqa: E402  (needs the DLL path set first on Windows)
+
+HERE = Path(__file__).resolve().parent
+FONTS_DIR = HERE / "fonts"
+
+MAX_PT = 11.8
+MIN_PT = 10.0
+STEP_PT = 0.2
+FONT_SIZES = [round(MAX_PT - i * STEP_PT, 1) for i in range(int(round((MAX_PT - MIN_PT) / STEP_PT)) + 1)]
+
+LATIN_LABELS = ["(a)", "(b)", "(c)", "(d)", "(e)", "(f)"]
+URDU_LABELS = ["(الف)", "(ب)", "(ج)", "(د)", "(ہ)", "(و)"]
+
+_FONT_STACKS = {
+    "en": '"Arimo", "Liberation Sans", Arial, sans-serif',
+    "ur": '"Noto Nastaliq Urdu", "Noto Naskh Arabic", serif',
+    "sd": '"Noto Naskh Arabic", serif',
+    "ar": '"Noto Naskh Arabic", serif',
+}
+
+# ^{...} -> superscript, _{...} -> subscript, x^2 -> x², H_2 -> H₂ style markup.
+_SUP = re.compile(r"\^\{([^}]*)\}|\^(-?\w)")
+_SUB = re.compile(r"_\{([^}]*)\}|_(\w)")
+
+
+def fmt(text: str | None) -> Markup:
+    s = html.escape(text or "")
+    s = _SUP.sub(lambda m: f"<sup>{m.group(1) or m.group(2)}</sup>", s)
+    s = _SUB.sub(lambda m: f"<sub>{m.group(1) or m.group(2)}</sub>", s)
+    return Markup(s.replace("\n", "<br>"))
+
+
+def num(x: float | int | None) -> str:
+    if x is None:
+        return ""
+    return str(int(x)) if float(x).is_integer() else f"{x:g}"
+
+
+def option_columns(options: list[dict]) -> int:
+    longest = max((len(o["text"]) for o in options), default=0)
+    if longest <= 16:
+        return 4
+    if longest <= 38:
+        return 2
+    return 1
+
+
+_env = Environment(loader=FileSystemLoader(HERE), autoescape=select_autoescape(["html", "j2"]))
+_env.filters.update(fmt=fmt, num=num, option_columns=option_columns)
+
+
+@dataclass
+class RenderResult:
+    review_pdf: bytes
+    print_pdf: bytes
+    font_pt: float
+    pages: int
+    last_page_fill: float
+    overflow: bool
+
+
+def _sections(bp: Blueprint, selection: dict[str, list[str]], questions: dict[str, Question]) -> list[dict]:
+    out = []
+    for spec in bp.sections:
+        qs = []
+        for qid in selection.get(spec.code, []):
+            q = questions[qid]
+            labels = URDU_LABELS if q.language == "ur" else LATIN_LABELS
+            qs.append(
+                {
+                    "language": q.language,
+                    "dir": q.dir,
+                    "stem": q.stem,
+                    "image": q.image,
+                    "parts": q.parts,
+                    "marks": spec.marks_each if spec.marks_each is not None else q.marks,
+                    "options": [{"label": labels[i], "text": t} for i, t in enumerate(q.options or [])],
+                }
+            )
+        marks = {d["marks"] for d in qs}
+        out.append(
+            {
+                "spec": spec,
+                "questions": qs,
+                # Per-question marks only when they differ inside the section.
+                "show_marks": spec.type != "mcq" and len(marks) > 1,
+                "number_prefix": "" if spec.type == "mcq" else "Q.",
+                "number_suffix": "." if spec.type == "mcq" else "",
+            }
+        )
+    return out
+
+
+def to_html(bp: Blueprint, selection: dict[str, list[str]], questions: dict[str, Question], font_pt: float) -> str:
+    lang = bp.language
+    return _env.get_template("paper.html.j2").render(
+        lang=lang,
+        dir="rtl" if lang in RTL_LANGUAGES else "ltr",
+        header=bp.header,
+        sections=_sections(bp, selection, questions),
+        font_pt=font_pt,
+        font_stack=_FONT_STACKS.get(lang, _FONT_STACKS["en"]),
+        line_height=1.32,
+        line_height_nastaliq=1.9,
+        gap=round(0.32 * font_pt / MAX_PT, 3),
+        fonts=FONTS_DIR.as_uri(),
+    )
+
+
+def _last_page_fill(doc: "weasyprint.Document") -> float:
+    """Fraction of the last page's content area that is used (0..1)."""
+    page_box = doc.pages[-1]._page_box
+    top = page_box.content_box_y()
+    height = page_box.height or 1
+    bottom = top
+    for box in page_box.descendants():
+        if type(box).__name__ in ("LineBox", "InlineReplacedBox", "BlockReplacedBox"):
+            bottom = max(bottom, box.position_y + box.margin_height())
+    return max(0.0, min(1.0, (bottom - top) / height))
+
+
+def _layout(html_str: str) -> "weasyprint.Document":
+    return weasyprint.HTML(string=html_str, base_url=str(settings.STORAGE_DIR)).render()
+
+
+def render(bp: Blueprint, selection: dict[str, list[str]], questions: dict[str, Question]) -> RenderResult:
+    target = bp.target_pages
+    cache: dict[float, "weasyprint.Document"] = {}
+
+    def doc_at(pt: float) -> "weasyprint.Document":
+        if pt not in cache:
+            cache[pt] = _layout(to_html(bp, selection, questions, pt))
+        return cache[pt]
+
+    # Page count only grows with font size, so binary-search the size list
+    # (largest first) for the first size that fits.
+    lo, hi = 0, len(FONT_SIZES) - 1
+    best: float | None = None
+    if len(doc_at(FONT_SIZES[0]).pages) <= target:
+        best = FONT_SIZES[0]
+    elif len(doc_at(FONT_SIZES[-1]).pages) <= target:
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if len(doc_at(FONT_SIZES[mid]).pages) <= target:
+                hi = mid
+            else:
+                lo = mid + 1
+        best = FONT_SIZES[lo]
+
+    overflow = best is None
+    pt = MIN_PT if overflow else best
+    doc = doc_at(pt)  # type: ignore[arg-type]
+    review = doc.write_pdf()
+    return RenderResult(
+        review_pdf=review,
+        print_pdf=impose_2up(review),
+        font_pt=pt,  # type: ignore[arg-type]
+        pages=len(doc.pages),
+        last_page_fill=round(_last_page_fill(doc), 3),
+        overflow=overflow,
+    )
