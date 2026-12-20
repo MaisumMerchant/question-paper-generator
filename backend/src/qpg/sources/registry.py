@@ -32,6 +32,7 @@ class Source:
     title: str = ""
     drive_id: str | None = None
     stbb_id: int | None = None
+    language: str = "en"  # books: the language their questions are in
 
     @property
     def pdf(self) -> Path:
@@ -74,7 +75,8 @@ def load(path: Path = SOURCES_FILE) -> Registry:
     for p in data.get("past_papers", []):
         sources[p["key"]] = Source(p["key"], "past_paper", p["class"], title=p.get("title", ""), drive_id=p["drive_id"])
     for b in data.get("stbb_books", []):
-        sources[b["key"]] = Source(b["key"], "book", b["class"], subject=b["subject"], stbb_id=b["stbb_id"])
+        sources[b["key"]] = Source(b["key"], "book", b["class"], subject=b["subject"], stbb_id=b["stbb_id"],
+                                   language=b.get("language", "en"))
     return Registry(int(data.get("min_year", 2022)), sources)
 
 

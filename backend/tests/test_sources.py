@@ -408,3 +408,21 @@ def test_pack_and_unpack_round_trip(tmp_path, monkeypatch):
     assert json.loads((s.extracted_dir / "p0001.json").read_text())["subject_in_header"] == "PHYSICS"
 
     assert [z.name for z in packs.pack([s], size=2)] == ["pack-001.zip"], "done pages are not packed again"
+
+
+def test_urdu_medium_section_after_english_one_keeps_its_language(src):
+    # English-medium PST, then Urdu-medium PST: same subject, but a new section in Urdu.
+    write_pages(src, [chapter(1, "Ideology"), section("B"), entry(2024, q("Define ideology of Pakistan."))],
+                header="PAKISTAN STUDIES")
+    (src.extracted_dir / "p0002.json").write_text(json.dumps({"subject_in_header": "مطالعہ پاکستان", "items": [
+        chapter(1, "نظریہ پاکستان"), section("B"), entry(2024, q("نظریہ پاکستان کی تعریف کیجئے۔"))]}),
+        encoding="utf-8")
+    rep = assemble.past_paper(src, 2, 2022)
+    assert [(r["subject"], r["language"]) for r in rep.records] == [("PST", "en"), ("PST", "ur")]
+    assert assemble.subject_and_language("اُردو (لازمی)") == ("Urdu", "ur")
+    assert assemble.subject_and_language("سنڌي") == ("Sindhi", "sd")
+
+
+def test_language_books_send_every_page():
+    p = locate.whole_book(150)
+    assert p.pages == list(range(1, 151)) and p.contents == list(range(1, 13)) and not p.chapter_of

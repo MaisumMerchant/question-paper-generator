@@ -25,6 +25,7 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import pages as pagemod
 from .registry import DATA_DIR, Source
 
 TOP_FRACTION = 0.33
@@ -279,16 +280,29 @@ def plan_path(src: Source) -> Path:
     return DATA_DIR / "plans" / f"{src.key}.json"
 
 
+CONTENTS_SEARCH_PAGES = 12  # language books: where to look for the contents
+
+
+def whole_book(total: int) -> ExercisePlan:
+    """Urdu / Sindhi books: the OCR here reads only Latin script, so every page is
+    sent and the transcriber sorts lessons, exercises and other pages itself. The
+    first pages are also sent as contents candidates (it says which really are)."""
+    return ExercisePlan(pages=list(range(1, total + 1)), contents=list(range(1, min(CONTENTS_SEARCH_PAGES, total) + 1)))
+
+
 def locate(src: Source, workers: int = 4, force: bool = False) -> ExercisePlan:
     """Plan a book's exercise pages; with its chapter list (config/chapters.yaml)
     the plan is corrected from the contents (chapters.refine)."""
     from . import chapters
 
-    texts = ocr_tops(src, workers, force)
-    p = plan(texts)
-    chs = chapters.load().get(src.klass, {}).get(src.subject or "", [])
-    if chs:
-        chapters.refine(p, chs, texts)
+    if src.language != "en":
+        p = whole_book(pagemod.page_count(src.pdf))
+    else:
+        texts = ocr_tops(src, workers, force)
+        p = plan(texts)
+        chs = chapters.load().get(src.klass, {}).get(src.subject or "", [])
+        if chs:
+            chapters.refine(p, chs, texts)
     out = plan_path(src)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(p.as_dict(), indent=1), encoding="utf-8")

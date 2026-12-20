@@ -16,6 +16,9 @@ Transcription rules:
   question, such as (a), (b) or bullet points, each on its own line using \\n.
 - MCQ options go in `options` without their (a)/(b) labels; leave `options` empty otherwise.
 - Set needs_figure when the question depends on a diagram, graph, table or circuit that is not text.
+- Urdu, Sindhi and Arabic text stays in its own script, copied exactly; keep the diacritics (aerab) of
+  Quran verses and Hadith. Integer fields (chapter, lesson and page numbers) are plain integers even when
+  the page prints Urdu or Arabic digits.
 - Never invent or complete text you cannot read; transcribe what is visible."""
 
 PAST_PAPER_SYSTEM = f"""\
@@ -47,6 +50,9 @@ page_kind:
 - "other" for everything else (theory, worked examples, in-text self-assessment boxes, summaries,
   answer keys, glossary, contents). Return no items for "other" pages.
 chapter_number / chapter_title: fill them when the page shows a chapter heading, else 0 / "".
+Urdu and Sindhi language books (and Islamiyat in Urdu): each lesson (سبق) or poem is a chapter, numbered as
+the book's contents number it; its exercise is the questions and activities after the text (headed e.g.
+مشق، سوالات، مشقي سوال، سرگرمیاں). The lesson's own prose, poem or Quran text is "other", not a question.
 
 For "exercise" pages, return every question in `items`, top to bottom:
 - type "mcq" for multiple-choice questions (with their options), "short" for short-answer questions,
@@ -135,7 +141,7 @@ several pages; you get one page at a time.
   then return no chapters.
 - chapters: every chapter / unit listed on this page, top to bottom, with its number as printed
   (as an integer; 0 if the book does not number it), its title exactly as printed in normal title case
-  ("Theories of Covalent Bonding and Shapes of Molecules"), and the printed page number it starts on
+  ("Theories of Covalent Bonding and Shapes of Molecules"; Urdu and Sindhi titles in their own script), and the printed page number it starts on
   (0 if not shown).
 - part: the book's grouping the chapter falls under when it has one, e.g. "Section A: Prose",
   "Section B: Poetry"; else "".

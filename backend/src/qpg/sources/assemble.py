@@ -229,6 +229,7 @@ def book(src: Source, total_pages: int, chapter_hints: dict[int, int] | None = N
                 rep.skipped["no chapter"] += 1
                 continue
             section = SECTION_FOR_BOOK_TYPE[item["type"]]
-            last = _record(src, src.subject or "", chapter, title, section, item, page, [], book=True)
+            last = _record(src, src.subject or "", chapter, title, section, item, page, [], book=True,
+                           language=src.language)
             rep.records.append(last)
     return rep

@@ -43,11 +43,18 @@ This PC, through a Cloudflare quick tunnel: `uv run qpg serve --tunnel`. It's fr
 
 Later, if needed: a named tunnel with a fixed address, or hosting on Render with Supabase.
 
-## Urdu, Islamiat, Sindhi (open)
+## Urdu, Islamiat, Sindhi (in progress)
 
-- The 2022+ past papers hold about 760 of these questions, already transcribed. Most aren't grouped by chapter, so they can't go into chapter-based papers yet.
-- Assembly keeps their language, and papers only take questions in their own language.
-- The Urdu, Sindhi and Islamiat STBB books haven't been downloaded. Their contents pages would give each lesson a chapter number.
+- **Books downloaded from STBB:**
+  - Urdu Lazmi IX–X, Islamiyat IX–X (Urdu), Sindhi Lazmi IX–X, Asaan Sindhi IX–X;
+  - Gulzar-e-Urdu XI and XII, Sindhi Lazmi XI–XII.
+  - STBB has no Urdu-medium Islamiyat XI–XII.
+- **How they're read:** our page finder reads only English, so whole books go to Gemini: 31 packs, 1,238 pages. Gemini sorts lesson starts, exercises and contents itself.
+- **After they come back:**
+  1. Build the lesson lists from the contents pages.
+  2. Assemble the book exercises.
+  3. Match the 2022+ past-paper questions (about 760) to lessons.
+  4. Lay out couplet and verse questions in the Urdu template.
 
 ## Phase 3: WhatsApp bot (later)
 

@@ -2,7 +2,8 @@
 #
 # past_papers: chapter-wise 10-year compilations (scanned). Only rows from
 #   min_year onward are kept.
-# stbb_books: English-medium textbooks from ebooks.stbb.edu.pk (scanned).
+# stbb_books: textbooks from ebooks.stbb.edu.pk (scanned): English-medium subjects,
+#   plus the Urdu, Sindhi and Islamiat (Urdu) language books (`language: ur | sd`).
 #   Only the end-of-chapter exercises are extracted. Book questions are
 #   new-syllabus by definition, so they skip the year cutoff.
 
@@ -26,8 +27,10 @@ past_papers:
     title: XII Science chapter-wise 10 year
     drive_id: 1d1LFcnL-7VX0Hx4P12tDuymvgIm5jFP5
 
-# English-medium books listed on ebooks.stbb.edu.pk (book.php?id=N).
-# Islamiyat (English) and Religious Studies are left out on purpose.
+# Books listed on ebooks.stbb.edu.pk (book.php?id=N).
+# Islamiyat (English) and Religious Studies are left out on purpose. STBB has no
+# Urdu-medium Islamiyat XI-XII (only Sindhi, id 266). IX-X books are one book for
+# both classes; the class here is where the past papers ask that subject.
 stbb_books:
   - { key: book-IX-Physics,    class: IX,  subject: Physics,   stbb_id: 174 }
   - { key: book-IX-Chemistry,  class: IX,  subject: Chemistry, stbb_id: 195 }
@@ -54,3 +57,10 @@ stbb_books:
   - { key: book-XII-Computer,  class: XII, subject: Computer,  stbb_id: 326 }
   - { key: book-XII-Maths,     class: XII, subject: Maths,     stbb_id: 225 }
   - { key: book-XII-English,   class: XII, subject: English,   stbb_id: 327 }
+  - { key: book-IX-Urdu,          class: IX,  subject: Urdu,     language: ur, stbb_id: 22 }   # Urdu Lazmi IX-X
+  - { key: book-IX-Islamiat,      class: IX,  subject: Islamiat, language: ur, stbb_id: 265 }  # Islamiyat IX-X (Urdu)
+  - { key: book-X-Sindhi,         class: X,   subject: Sindhi,   language: sd, stbb_id: 211 }  # Sindhi Lazmi IX-X
+  - { key: book-X-AsaanSindhi,    class: X,   subject: Asaan Sindhi, language: sd, stbb_id: 316 }  # Asan Sindhi IX-X (212 is an older scan)
+  - { key: book-XI-Urdu,          class: XI,  subject: Urdu,     language: ur, stbb_id: 214 }  # Gulzar-e-Urdu XI
+  - { key: book-XII-Urdu,         class: XII, subject: Urdu,     language: ur, stbb_id: 216 }  # Gulzar-e-Urdu XII
+  - { key: book-XI-Sindhi,        class: XI,  subject: Sindhi,   language: sd, stbb_id: 286 }  # Sindhi Lazmi XI-XII
