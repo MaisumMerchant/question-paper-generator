@@ -449,3 +449,26 @@ def test_lesson_round_takes_each_lessons_last_two_pages():
     p = locate.lesson_round(30, lessons, [(20, 22), (40, 42)], locate.index_round(30))
     assert p.chapter_of == {16: 1, 17: 1, 20: 2, 21: 2, 29: 3, 30: 3}
     assert p.contents == list(range(1, 13)) and p.probes == [9, 15, 21]
+
+
+def test_fill_round_reaches_missed_exercises(tmp_path, monkeypatch):
+    monkeypatch.setattr("qpg.sources.registry.DATA_DIR", tmp_path)
+    s = Source("book-XII-Urdu", "book", "XII", subject="Urdu", language="ur")
+    lessons = [{"number": 1, "title": "a", "start_page": 10}, {"number": 2, "title": "b", "start_page": 16},
+               {"number": 3, "title": "c", "start_page": 20}, {"number": 4, "title": "d", "start_page": 25}]
+    samples = [(20, 20), (40, 40)]
+    plan = locate.lesson_round(30, lessons, samples, locate.index_round(30))
+    assert plan.pages == [14, 15, 18, 19, 23, 24, 29, 30]
+    s.extracted_dir.mkdir(parents=True)
+
+    def page(n, kind, *items):
+        (s.extracted_dir / f"p{n:04d}.json").write_text(json.dumps(
+            {"page_kind": kind, "chapter_number": 0, "chapter_title": "", "items": list(items)}), encoding="utf-8")
+
+    item = {"type": "short", "stem": "x", "options": [], "needs_figure": False, "continues_previous_page": False}
+    page(14, "other"); page(15, "exercise", item)                                     # lesson 1: fine
+    page(18, "exercise", {**item, "continues_previous_page": True}); page(19, "exercise", item)  # lesson 2: began earlier
+    page(23, "other"); page(24, "other")                                              # lesson 3: no questions
+    filled = locate.fill_round(s, plan, lessons, samples, 30)                         # lesson 4: not back yet
+    assert set(filled.pages) - set(plan.pages) == {17, 20, 21, 22}
+    assert filled.chapter_of[17] == 2 and filled.chapter_of[20] == 3

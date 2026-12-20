@@ -306,7 +306,12 @@ def printed_to_pdf(samples: list[tuple[int, int]]):
         raise ValueError("no printed page number was read")
     if len(pts) == 1:
         offset = pts[0][1] - pts[0][0]
-        return lambda printed: printed + offset
+
+        def shifted(printed: int) -> int:
+            return printed + offset
+
+        shifted.slack = 0  # type: ignore[attr-defined]
+        return shifted
 
     (fx, fy), (lx, ly) = pts[0], pts[-1]
     one_to_one = abs((ly - fy) / (lx - fx) - 1) < 0.15  # else e.g. two printed pages per PDF page
@@ -322,6 +327,9 @@ def printed_to_pdf(samples: list[tuple[int, int]]):
         (x0, y0), (x1, y1) = pts[i], pts[i + 1]
         return round(y0 + (printed - x0) * (y1 - y0) / (x1 - x0))
 
+    # Two printed pages per PDF page: a sample gives only one of the pair, so a
+    # mapped page can be one sheet off either way.
+    to_pdf.slack = 0 if one_to_one else 1  # type: ignore[attr-defined]
     return to_pdf
 
 
@@ -331,19 +339,56 @@ def lesson_round(total: int, lessons: list[dict], samples: list[tuple[int, int]]
     where its exercise is, each tagged with its lesson number. Keeps the index
     round's pages so they are not asked again."""
     to_pdf = printed_to_pdf(samples)
-    starts = sorted((c["start_page"], c["number"]) for c in lessons if c.get("start_page"))
+    slack = to_pdf.slack
     chapter_of: dict[int, int] = {}
-    for i, (first, number) in enumerate(starts):
-        if i + 1 < len(starts):
-            last = max(starts[i + 1][0] - 1, first)
-            pages = range(to_pdf(max(first, last - LESSON_TAIL + 1)), to_pdf(last) + 1)
-        else:  # the last lesson runs to the end of the book
+    for number, first, last in lesson_ranges(lessons):
+        if last is None:  # the last lesson runs to the end of the book
             pages = range(total - LESSON_TAIL + 1, total + 1)
+        else:
+            pages = range(to_pdf(max(first, last - LESSON_TAIL + 1)) - slack, to_pdf(last) + slack + 1)
         for pg in pages:
             if 1 <= pg <= total:
                 chapter_of.setdefault(pg, number)
     return ExercisePlan(pages=sorted(chapter_of), chapter_of=chapter_of,
                         contents=index.contents, probes=index.probes)
+
+
+def lesson_ranges(lessons: list[dict]) -> list[tuple[int, int, int | None]]:
+    """(lesson, first printed page, last printed page or None for the book's last lesson)."""
+    starts = sorted((c["start_page"], c["number"]) for c in lessons if c.get("start_page"))
+    out = []
+    for i, (first, number) in enumerate(starts):
+        last = max(starts[i + 1][0] - 1, first) if i + 1 < len(starts) else None
+        out.append((number, first, last))
+    return out
+
+
+def fill_round(src: Source, plan: ExercisePlan, lessons: list[dict], samples: list[tuple[int, int]],
+               total: int) -> ExercisePlan:
+    """After the exercise round comes back: send the rest of every lesson that gave no
+    question (its exercise is elsewhere, or it has none), and the page before every
+    lesson whose first page sent opens with the rest of a question.
+    Pages with a result are kept, so nothing is asked twice."""
+    def result(pg: int) -> dict | None:
+        path = src.extracted_dir / f"p{pg:04d}.json"
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+    to_pdf = printed_to_pdf(samples)
+    chapter_of = dict(plan.chapter_of)
+    for number, first, last in lesson_ranges(lessons):
+        mine = sorted(p for p, c in plan.chapter_of.items() if c == number)
+        done = [r for r in map(result, mine) if r is not None]
+        if len(done) < len(mine):
+            continue  # this lesson's round is not back yet
+        if not any(r["items"] for r in done):
+            end = to_pdf(last) if last is not None else total
+            for pg in range(to_pdf(first) - to_pdf.slack, end + to_pdf.slack + 1):
+                if 1 <= pg <= total:
+                    chapter_of.setdefault(pg, number)
+        elif done[0]["items"] and done[0]["items"][0].get("continues_previous_page") and mine[0] > 1:
+            chapter_of.setdefault(mine[0] - 1, number)  # the exercise began on the page before
+    return ExercisePlan(pages=sorted(chapter_of), chapter_of=chapter_of,
+                        contents=plan.contents, probes=plan.probes)
 
 
 def _samples(src: Source) -> list[tuple[int, int]]:
@@ -366,7 +411,7 @@ def locate(src: Source, workers: int = 4, force: bool = False) -> ExercisePlan:
         lessons = chapters.load().get(src.klass, {}).get(src.subject or "", [])
         samples = [x for x in _samples(src) if x[0] > 0]
         if lessons and samples:
-            p = lesson_round(total, lessons, samples, p)
+            p = fill_round(src, lesson_round(total, lessons, samples, p), lessons, samples, total)
     else:
         texts = ocr_tops(src, workers, force)
         p = plan(texts)

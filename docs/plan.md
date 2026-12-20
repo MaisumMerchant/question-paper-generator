@@ -53,6 +53,7 @@ Later, if needed: a named tunnel with a fixed address, or hosting on Render with
   1. Index round (`urdu-index`, 3 packs, 105 pages): contents pages, plus 3 pages per book whose printed page number is read.
   2. Exercise round (`urdu-exercises`, 12 packs, 474 pages): the last two printed pages of each lesson, tagged with the lesson number. The index round found 255 lessons; printed pages are mapped to PDF pages through the page numbers read (IX Urdu has two printed pages per PDF page).
 - **After they come back:**
+  0. Fill-in round (`urdu-fill`, 3 packs, 117 pages): lessons that gave no question get their remaining pages; lessons whose exercise began a page earlier get that page; IX Urdu (two printed pages per sheet) gets the neighbouring sheets.
   1. ~~Build the lesson lists from the contents pages.~~ Done: config/chapters.yaml.
   2. Assemble the book exercises.
   3. Match the 2022+ past-paper questions (about 760) to lessons.
