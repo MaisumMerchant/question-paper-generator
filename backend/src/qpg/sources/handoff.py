@@ -25,7 +25,7 @@ HANDOFF_DIR = DATA_DIR / "handoff"
 
 
 def instructions() -> str:
-    return f"""# Page transcription task
+    return """# Page transcription task
 
 Each folder under `data/handoff/` is one source (a scanned book or past-paper compilation).
 Its `manifest.json` lists the pages to do; each page is an image `pNNNN.jpg` in the same folder.
@@ -45,7 +45,12 @@ Use the `hints` in the manifest (class, subject, chapter) only as context.
 For every page in `contents_pages`, look at `data/handoff/<key>/cNNNN.jpg` and write
 `data/extracted/<key>/cNNNN.json` matching the "contents" schema at the end.
 
----
+""" + formats()
+
+
+def formats() -> str:
+    """The prompts and JSON schemas, shared by the handoff and the packs."""
+    return f"""---
 
 ## kind = "past_paper"
 
@@ -142,25 +147,34 @@ def _problems(src: Source, path) -> list[str]:
     """What is wrong with one result file ([] = fine). A missing file is a problem."""
     if not path.exists():
         return [f"{path.name}: missing"]
-    if path.name.startswith("c"):
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as e:
+        return [f"{path.name}: not UTF-8 ({e})"]
+    return check(src, path.name, text)
+
+
+def check(src: Source, name: str, text: str) -> list[str]:
+    """What is wrong with one result named pNNNN.json / cNNNN.json ([] = fine)."""
+    if name.startswith("c"):
         schema, list_key = CONTENTS_SCHEMA, "chapters"
     else:
         schema, list_key = (PAST_PAPER_SCHEMA if src.kind == "past_paper" else BOOK_SCHEMA), "items"
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError) as e:
-        return [f"{path.name}: not valid JSON ({e})"]
+        data = json.loads(text)
+    except json.JSONDecodeError as e:
+        return [f"{name}: not valid JSON ({e})"]
     if not isinstance(data, dict):
-        return [f"{path.name}: not a JSON object"]
+        return [f"{name}: not a JSON object"]
     missing = [k for k in schema["required"] if k not in data]
     if missing:
-        return [f"{path.name}: missing {missing}"]
+        return [f"{name}: missing {missing}"]
     item_req = schema["properties"][list_key]["items"]["required"]
     out = []
     for i, item in enumerate(data.get(list_key, [])):
-        gone = [k for k in item_req if k not in item]
+        gone = [k for k in item_req if not isinstance(item, dict) or k not in item]
         if gone:
-            out.append(f"{path.name} item {i}: missing {gone}")
+            out.append(f"{name} item {i}: missing {gone}")
     return out
 
 

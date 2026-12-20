@@ -72,13 +72,16 @@ Every render is a new `PaperVersion`, with both PDFs stored under `storage/paper
 
 ## Getting questions in (`qpg sources`)
 
-Sources are listed in [config/sources.yaml](config/sources.yaml): the four chapter-wise 10-year past-paper compilations (Google Drive) and the English-medium STBB books (`ebooks.stbb.edu.pk`). All of them are scans. Page images are handed to an outside vision tool (Google Antigravity), which writes one JSON result per page.
+Sources are listed in [config/sources.yaml](config/sources.yaml): the four chapter-wise 10-year past-paper compilations (Google Drive) and the English-medium STBB books (`ebooks.stbb.edu.pk`). All of them are scans. Page images are handed to an outside vision tool, which returns one JSON result per page: Google Antigravity working in this folder (`handoff`), or any chat tool such as Gemini through zip packs (`pack` / `unpack`).
 
 ```
 uv run qpg sources download                 # PDFs into data/raw/ (books are ~200 MB each)
 uv run qpg sources locate book-             # books: find exercise + contents pages (local OCR)
 uv run qpg sources handoff                  # page images + data/handoff/INSTRUCTIONS.md
 #   in Antigravity: "Follow backend/data/handoff/INSTRUCTIONS.md for ..."
+uv run qpg sources pack                     # or: data/packs/pack-NNN.zip, 40 pages + instructions each
+#   in Gemini: upload a pack, "Follow INSTRUCTIONS.md in this zip; return the JSON files as one zip"
+uv run qpg sources unpack ~/Downloads/results.zip   # check the returned files and file them
 uv run qpg sources validate                 # check the JSON files it wrote
 uv run qpg sources status                   # pages and results per source
 uv run qpg sources chapters --list          # chapter list per class/subject -> config/chapters.yaml
@@ -89,11 +92,11 @@ Results go to `data/extracted/<key>/pNNNN.json` (and `cNNNN.json` for a book's c
 
 **Exercise pages** (`locate`): the top third of every book page is OCR'd locally (RapidOCR, cached in `data/ocr/`). A run of exercise pages starts at an "EXERCISE" banner, an exercise sub-heading ("Short Questions", "Numerical Questions"…) or a numbered MCQ block, and ends at the next chapter opener, back matter (answer keys, appendix, glossary) or 3 pages after the last exercise signal; the pages between a summary / concept map and the exercise are kept too. The chapter number comes from the running header ("Chapter 15", "Unit-15") or, failing that, from counting chapter openers. The OCR misreads headings ("ENERCISE"), so the rules are loose on purpose. Across the 25 books this keeps 1,568 of about 6,600 pages, roughly one exercise per chapter (Maths and English have many more).
 
-**Chapters** (`chapters`): the books' contents pages are merged into [config/chapters.yaml](config/chapters.yaml); `assemble` fills missing chapter titles from it.
+**Chapters** (`chapters`): the books' contents pages are merged into [config/chapters.yaml](config/chapters.yaml). `assemble` checks every question's chapter against it: matching titles take the book's title, English lessons and poems move to the book unit that lists them, and questions whose chapter disagrees with the book (old-syllabus chapters, misnumbering) are flagged for review.
 
 **Assembly** (`assemble`):
 
-- **Past papers**: every table row becomes one question per sub-question or "OR" alternative, with its year. Subject (running header), chapter and section headings carry forward across pages, and a row cut off at a page break is stitched back together. Only rows from `min_year` (2022) onward are kept.
+- **Past papers**: every table row becomes one question per sub-question or "OR" alternative, with its year. Rows without a year are the compilations' "important questions from new book" blocks; they are kept as new-syllabus questions. Urdu / Sindhi subjects get their language from the header script. Subject (running header), chapter and section headings carry forward across pages, and a row cut off at a page break is stitched back together. Only rows from `min_year` (2022) onward are kept.
 - **Books**: only the end-of-chapter exercises. MCQs go to section A, short and numerical questions to B, long questions to C. They count as new-syllabus and skip the year cutoff.
 - Questions that depend on a figure, passage or table are imported as `flagged` and stay out of papers until reviewed.
 - Marks are placeholders (A 1, B 4, C 10); blueprints set the printed marks.

@@ -14,8 +14,8 @@ book's own number.
 The contents also give each chapter's printed start page. The gap between
 printed and PDF page numbers is found from the chapter openers and from
 contents titles seen at the top of pages, so every exercise page gets the
-chapter it really belongs to (`page_chapters`). Assembly uses this, and fills
-missing chapter titles from the list.
+chapter it really belongs to (`page_chapters`). Assembly checks every
+question's chapter against the list (`reconcile`).
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
+from difflib import SequenceMatcher
 from pathlib import Path
 
 import yaml
@@ -95,16 +96,55 @@ def title_of(table: dict, klass: str, subject: str, number: int) -> str | None:
     return None
 
 
-def fill_titles(records: list[dict], table: dict) -> int:
-    """Give records without a chapter title the book's title. Returns how many were filled."""
-    n = 0
+def _same(a: str, b: str) -> bool:
+    a, b = _letters(a), _letters(b)
+    return bool(a and b) and (a[:12] == b[:12] or SequenceMatcher(None, a, b).ratio() > 0.6)
+
+
+def _find(chs: list[dict], title: str) -> dict | None:
+    """The chapter a lesson title belongs to: its own title, or one of its topics
+    ("1.1 Reading Comprehension: Quaid on 11th August, 1947")."""
+    key = _letters(title)
+    if len(key) < 2:
+        return None
+    for c in chs:
+        if _same(title, c["title"]) or _letters(c["title"]).startswith(key):
+            return c
+    if len(key) >= 6:
+        for c in chs:
+            if any(key in _letters(t) for t in c.get("topics", [])):
+                return c
+    return None
+
+
+def reconcile(records: list[dict], table: dict) -> Counter:
+    """Check each record's chapter against the book's chapter list.
+
+    - no title: take the book's title for the number
+    - same title (or not in Latin script, e.g. Urdu-medium PST): use the book's title
+    - a lesson / poem title found under another chapter (English units): move it there
+    - otherwise the source disagrees with the book (old syllabus, misnumbered):
+      flag the question for review so it stays out of papers
+    Subjects without a chapter list are left alone."""
+    out: Counter = Counter()
     for r in records:
-        if not r.get("chapter_title") and r.get("chapter"):
-            t = title_of(table, r["class"], r["subject"], r["chapter"])
-            if t:
-                r["chapter_title"] = t
-                n += 1
-    return n
+        chs = table.get(r["class"], {}).get(r["subject"])
+        if not chs:
+            continue
+        title = r.get("chapter_title") or ""
+        own = next((c for c in chs if c["number"] == r.get("chapter")), None)
+        if own and (not title or _same(title, own["title"]) or not _letters(title)):
+            r["chapter_title"] = own["title"]
+            out["matched"] += 1
+            continue
+        found = _find(chs, title) if title else None
+        if found:
+            r["chapter"], r["chapter_title"] = found["number"], found["title"]
+            out["moved"] += 1
+        else:
+            r["needs_review"] = True
+            out["flagged"] += 1
+    return out
 
 
 MAX_OFFSET = 30  # front matter pages before printed page 1

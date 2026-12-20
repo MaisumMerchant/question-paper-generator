@@ -3,11 +3,15 @@
 Pages are read in order so that context printed once carries forward: the
 subject in the running header, the chapter and section headings, and a
 question that runs over onto the next page.
+
+Past-paper rows without a year are the compilations' "important questions from
+new book" blocks: they are kept as new-syllabus questions with no exam year.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 
@@ -26,9 +30,21 @@ SUBJECTS = {
     "COMPUTER SCIENCE": "Computer",
     "COMPUTER STUDIES": "Computer",
     "ENGLISH": "English",
+    "COMP STUD": "Computer",
     "PAKISTAN STUDIES": "PST",
     "PAK STUDIES": "PST",
+    "PAK STUD": "PST",
 }
+# Urdu-script headers: (subject, language). Matched by containment.
+SCRIPT_SUBJECTS = [
+    ("مطالعہ پاکستان", "PST", "ur"),
+    ("اسلامیات", "Islamiat", "ur"),
+    ("اردو", "Urdu", "ur"),
+    ("اُردو", "Urdu", "ur"),
+    ("سنڌي", "Sindhi", "sd"),
+    ("سندهي", "Sindhi", "sd"),
+]
+_ARABIC_SCRIPT = re.compile(r"[\u0600-\u06FF]")
 
 SECTION_FOR_BOOK_TYPE = {"mcq": "A", "short": "B", "numerical": "B", "long": "C"}
 TYPE_FOR_SECTION = {"A": "mcq", "B": "short", "C": "long"}
@@ -36,14 +52,20 @@ TYPE_FOR_SECTION = {"A": "mcq", "B": "short", "C": "long"}
 DEFAULT_MARKS = {"A": 1, "B": 4, "C": 10}
 
 
-def subject_name(header: str) -> str | None:
-    h = " ".join(header.upper().replace("&", " ").split())
+def subject_and_language(header: str) -> tuple[str | None, str]:
+    """"COMP. STUD." -> Computer; "COMPUTER (VB)" -> Computer; "اردو (لازمی)" -> Urdu, ur."""
+    for word, subject, lang in SCRIPT_SUBJECTS:
+        if word in header:
+            return subject, lang
+    lang = "ur" if _ARABIC_SCRIPT.search(header) else "en"
+    h = re.sub(r"\(.*?\)", " ", header.upper())
+    h = " ".join(re.sub(r"[^A-Z ]", " ", h).split())
     if not h:
-        return None
+        return (header.strip() or None), lang
     for k, v in SUBJECTS.items():
         if h == k or h.endswith(" " + k) or h.startswith(k + " "):
-            return v
-    return h.title()
+            return v, lang
+    return h.title(), lang
 
 
 @dataclass
@@ -76,7 +98,7 @@ def _pages(src: Source, total: int, report: AssembleReport, wanted: set[int] | N
 
 
 def _record(src: Source, subject: str, chapter: int, title: str, section: str, q: dict, page: int,
-            years: list[int], book: bool) -> dict:
+            years: list[int], book: bool, language: str = "en") -> dict:
     options = [o for o in q.get("options", []) if o.strip()]
     qtype = "mcq" if options else ("short" if section == "A" else TYPE_FOR_SECTION[section])
     rec = {
@@ -87,14 +109,14 @@ def _record(src: Source, subject: str, chapter: int, title: str, section: str, q
         "section": section,
         "type": qtype,
         "marks": DEFAULT_MARKS[section],
-        "language": "en",
+        "language": language,
         "stem": q["stem"].strip(),
         "options": options or None,
         "years_appeared": years,
         "source": f"{src.key} p{page}",
         "needs_review": bool(q.get("needs_figure")),
     }
-    if book:
+    if book or not years:  # book exercises, and the compilations' "from new book" blocks
         rec["verified_new_syllabus"] = True
     return rec
 
@@ -108,6 +130,7 @@ def _append(prev: dict, text: str) -> None:
 def past_paper(src: Source, total_pages: int, min_year: int) -> AssembleReport:
     rep = AssembleReport()
     subject = chapter = title = section = None
+    language = "en"
     last: dict | None = None  # last record created (any year), for continuations
     last_year = 0
     pending: list[tuple[dict, int]] = []  # (record, year) before the year filter
@@ -117,9 +140,10 @@ def past_paper(src: Source, total_pages: int, min_year: int) -> AssembleReport:
         if page != prev_page + 1:
             last = None
         prev_page = page
-        header = subject_name(data.get("subject_in_header", ""))
+        header, lang = subject_and_language(data.get("subject_in_header", ""))
         if header and header != subject:
             subject, chapter, title, section, last = header, None, None, None, None
+            language = lang
         for item in data.get("items", []):
             kind = item["kind"]
             if kind == "chapter":
@@ -148,15 +172,20 @@ def past_paper(src: Source, total_pages: int, min_year: int) -> AssembleReport:
             if not chapter:
                 rep.skipped["no chapter"] += len(questions)
                 continue
+            if not year:  # "important questions from new book": short unless MCQ
+                for q in questions:
+                    sec = "A" if any(o.strip() for o in q.get("options", [])) else "B"
+                    last = _record(src, subject, chapter, title, sec, q, page, [], book=False, language=language)
+                    rep.records.append(last)
+                last_year = 0
+                continue
             if not section:
                 rep.skipped["no section"] += len(questions)
                 continue
-            if not year:
-                rep.skipped["no year"] += len(questions)
-                continue
             last_year = year
             for q in questions:
-                last = _record(src, subject, chapter, title, section, q, page, [year], book=False)
+                last = _record(src, subject, chapter, title, section, q, page, [year], book=False,
+                               language=language)
                 pending.append((last, year))
 
     for rec, year in pending:

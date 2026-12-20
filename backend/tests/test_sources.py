@@ -264,9 +264,27 @@ def test_chapters_collect_and_fill(tmp_path, monkeypatch):
     assert chapters.load(out) == table
 
     recs = [{"class": "XI", "subject": "Chemistry", "chapter": 2, "chapter_title": None},
-            {"class": "XI", "subject": "Chemistry", "chapter": 1, "chapter_title": "STOICHIOMETRY"}]
-    assert chapters.fill_titles(recs, table) == 1
-    assert recs[0]["chapter_title"] == "Atomic Structure" and recs[1]["chapter_title"] == "STOICHIOMETRY"
+            {"class": "XI", "subject": "Chemistry", "chapter": 1, "chapter_title": "STOICHIOMETRY"},
+            {"class": "XI", "subject": "Chemistry", "chapter": 1, "chapter_title": "BASIC CONCEPTS OF IT"},
+            {"class": "XI", "subject": "Physics", "chapter": 9, "chapter_title": "CAPACITORS"}]
+    check = chapters.reconcile(recs, table)
+    assert check == {"matched": 2, "flagged": 1}
+    assert recs[0]["chapter_title"] == "Atomic Structure" and recs[1]["chapter_title"] == "Stoichiometry"
+    assert recs[2]["needs_review"] and "needs_review" not in recs[3], "no chapter list: left alone"
+
+
+def test_reconcile_moves_lessons_to_units():
+    from qpg.sources import chapters
+
+    table = {"XI": {"English": [
+        {"number": 1, "title": "Democratic Citizenship",
+         "topics": ["1.1 Reading Comprehension: Quaid on 11th August, 1947", "1.2 Writing: Letters"]},
+        {"number": 12, "title": "The Character of a Happy Life", "printed": 1, "topics": []},
+        {"number": 14, "title": "Ozymandias", "printed": 3, "topics": []}]}}
+    recs = [{"class": "XI", "subject": "English", "chapter": 1, "chapter_title": "QUAID ON 11^{TH} AUGUST, 1947"},
+            {"class": "XI", "subject": "English", "chapter": 3, "chapter_title": "OZYMANDIAS"}]
+    assert chapters.reconcile(recs, table) == {"moved": 2}
+    assert (recs[0]["chapter"], recs[1]["chapter"]) == (1, 14)
 
 
 def test_handoff_exports_contents_pages(tmp_path, monkeypatch):
@@ -348,3 +366,45 @@ def test_chapters_renumber_offset_and_refine(tmp_path, monkeypatch):
     # chapters 2 and 3 had no exercise pages: their last two pages are added
     assert plan.pages == [22, 23, 35, 36, 39, 40]
     assert plan.chapter_of == {22: 1, 23: 1, 35: 2, 36: 2, 39: 3, 40: 3}
+
+
+def test_pack_and_unpack_round_trip(tmp_path, monkeypatch):
+    import zipfile
+
+    import pypdfium2 as pdfium
+
+    from qpg.sources import handoff, packs
+    from qpg.sources.registry import Registry
+
+    monkeypatch.setattr("qpg.sources.registry.DATA_DIR", tmp_path)
+    monkeypatch.setattr(handoff, "HANDOFF_DIR", tmp_path / "handoff")
+    monkeypatch.setattr(packs, "PACKS_DIR", tmp_path / "packs")
+    s = Source("past-XI", "past_paper", "XI", drive_id="x")
+    s.pdf.parent.mkdir(parents=True)
+    doc = pdfium.PdfDocument.new()
+    for _ in range(3):
+        doc.new_page(595, 842)
+    doc.save(str(s.pdf))
+    doc.close()
+    handoff.export(s)
+
+    zips = packs.pack([s], size=2)
+    assert [z.name for z in zips] == ["pack-001.zip", "pack-002.zip"]
+    with zipfile.ZipFile(zips[0]) as z:
+        names = sorted(z.namelist())
+        assert names == ["INSTRUCTIONS.md", "manifest.json", "past-XI__p0001.jpg", "past-XI__p0002.jpg"]
+        assert json.loads(z.read("manifest.json"))["past-XI__p0001"]["kind"] == "past_paper"
+        assert "subject_in_header" in z.read("INSTRUCTIONS.md").decode()
+
+    # What a chat tool sends back: one good file (in a folder, with a Markdown fence), one broken.
+    reply = tmp_path / "reply.zip"
+    with zipfile.ZipFile(reply, "w") as z:
+        z.writestr("results/past-XI__p0001.json", '```json\n{"subject_in_header": "PHYSICS", "items": []}\n```')
+        z.writestr("past-XI__p0002.json", '{"items": []}')
+        z.writestr("notes.txt", "done")
+    rep = packs.unpack([reply], Registry(2022, {"past-XI": s}))
+    assert rep.saved == ["past-XI/p0001.json"]
+    assert len(rep.problems) == 1 and "p0002" in rep.problems[0]
+    assert json.loads((s.extracted_dir / "p0001.json").read_text())["subject_in_header"] == "PHYSICS"
+
+    assert [z.name for z in packs.pack([s], size=2)] == ["pack-001.zip"], "done pages are not packed again"

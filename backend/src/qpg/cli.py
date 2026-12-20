@@ -106,10 +106,14 @@ def cmd_src_assemble(args: argparse.Namespace) -> int:
         else:
             plan = locate.load_plan(s)
             rep = assemble.book(s, total, plan.chapter_of if plan else None)
-        chapters.fill_titles(rep.records, table)
+        check = chapters.reconcile(rep.records, table)
         path = out_dir / f"{s.key}.json"
         path.write_text(json.dumps(rep.records, ensure_ascii=False, indent=1), encoding="utf-8")
-        print(f"{s.key}: {rep.summary()}\n  -> {path}")
+        print(f"{s.key}: {rep.summary()}")
+        if check:
+            print(f"  chapters vs book: {check['matched']} match, {check['moved']} moved to the book's unit, "
+                  f"{check['flagged']} flagged (source disagrees with the book)")
+        print(f"  -> {path}")
         if args.do_import:
             with models.session() as db:
                 r = import_records(db, rep.records).as_dict()
@@ -159,6 +163,28 @@ def cmd_src_validate(args: argparse.Namespace) -> int:
             print("  !", pr)
         bad += len(problems)
     return 1 if bad else 0
+
+
+def cmd_src_pack(args: argparse.Namespace) -> int:
+    from .sources import packs
+
+    paths = packs.pack(_sources(args)[1], size=args.size)
+    for path in paths:
+        print(f"{path.name}: {path.stat().st_size / 1e6:.1f} MB")
+    print(f"{len(paths)} pack(s) in {packs.PACKS_DIR}" if paths else "nothing left to transcribe")
+    return 0
+
+
+def cmd_src_unpack(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from .sources import packs, registry
+
+    rep = packs.unpack([Path(p) for p in args.paths], registry.load(), force=args.force)
+    print(f"saved {len(rep.saved)} result(s), {len(rep.problems)} problem(s)")
+    for pr in rep.problems[:30]:
+        print("  !", pr)
+    return 1 if rep.problems else 0
 
 
 def cmd_src_chapters(args: argparse.Namespace) -> int:
@@ -230,6 +256,15 @@ def main(argv: list[str] | None = None) -> int:
 
     s = with_sources(ssub.add_parser("validate", help="check result files written by an outside tool"))
     s.set_defaults(fn=cmd_src_validate)
+
+    s = with_sources(ssub.add_parser("pack", help="zip pages + instructions for a chat tool (Gemini)"))
+    s.add_argument("--size", type=int, default=40, help="pages per pack")
+    s.set_defaults(fn=cmd_src_pack)
+
+    s = ssub.add_parser("unpack", help="check and save results returned for packs")
+    s.add_argument("paths", nargs="+", help="result zip(s), folder(s) or JSON files")
+    s.add_argument("--force", action="store_true", help="replace results that already exist")
+    s.set_defaults(fn=cmd_src_unpack)
 
     s = with_sources(ssub.add_parser("chapters", help="chapter list per class/subject from contents pages"))
     s.add_argument("--list", action="store_true", help="print every chapter title")
