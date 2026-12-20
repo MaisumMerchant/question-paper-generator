@@ -64,11 +64,12 @@ class AssembleReport:
         return "\n".join(lines)
 
 
-def _pages(src: Source, total: int, report: AssembleReport):
+def _pages(src: Source, total: int, report: AssembleReport, wanted: set[int] | None = None):
     for n in range(1, total + 1):
         path = src.extracted_dir / f"p{n:04d}.json"
         if not path.exists():
-            report.missing_pages.append(n)
+            if wanted is None or n in wanted:
+                report.missing_pages.append(n)
             continue
         report.pages += 1
         yield n, json.loads(path.read_text(encoding="utf-8"))
@@ -111,7 +112,11 @@ def past_paper(src: Source, total_pages: int, min_year: int) -> AssembleReport:
     last_year = 0
     pending: list[tuple[dict, int]] = []  # (record, year) before the year filter
 
+    prev_page = 0
     for page, data in _pages(src, total_pages, rep):
+        if page != prev_page + 1:
+            last = None
+        prev_page = page
         header = subject_name(data.get("subject_in_header", ""))
         if header and header != subject:
             subject, chapter, title, section, last = header, None, None, None, None
@@ -162,14 +167,24 @@ def past_paper(src: Source, total_pages: int, min_year: int) -> AssembleReport:
     return rep
 
 
-def book(src: Source, total_pages: int) -> AssembleReport:
+def book(src: Source, total_pages: int, chapter_hints: dict[int, int] | None = None) -> AssembleReport:
+    """`chapter_hints` (page -> chapter, from the exercise locator) fill in the
+    chapter when only exercise pages were transcribed."""
     rep = AssembleReport()
     chapter, title = None, None
     last: dict | None = None
-    for page, data in _pages(src, total_pages, rep):
+    prev_page = 0
+    wanted = set(chapter_hints) if chapter_hints else None
+    for page, data in _pages(src, total_pages, rep, wanted):
+        if page != prev_page + 1:
+            last = None  # never stitch across pages that were not transcribed
+        prev_page = page
+        hinted = (chapter_hints or {}).get(page)
         if data.get("chapter_number"):
             chapter, title = data["chapter_number"], data.get("chapter_title") or None
             last = None
+        elif hinted and hinted != chapter:
+            chapter, title = hinted, None
         if data.get("page_kind") != "exercise":
             last = None
             continue

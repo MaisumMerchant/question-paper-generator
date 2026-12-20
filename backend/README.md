@@ -72,7 +72,24 @@ Every render is a new `PaperVersion`, with both PDFs stored under `storage/paper
 
 ## Getting questions in (`qpg sources`)
 
-Sources are listed in [config/sources.yaml](config/sources.yaml): the four chapter-wise 10-year past-paper compilations (Google Drive) and the English-medium STBB books (`ebooks.stbb.edu.pk`). All of them are scans, so pages are read by Claude vision (`claude-opus-5-5`) into structured JSON.
+Sources are listed in [config/sources.yaml](config/sources.yaml): the four chapter-wise 10-year past-paper compilations (Google Drive) and the English-medium STBB books (`ebooks.stbb.edu.pk`). All of them are scans, so a vision model reads each page into structured JSON: either an outside tool such as Google Antigravity (handoff), or the Claude API.
+
+**With an outside tool (Antigravity):**
+
+```
+uv run qpg sources download                 # PDFs into data/raw/ (books are ~200 MB each)
+uv run qpg sources locate book-             # books: find exercise pages with free local OCR
+uv run qpg sources handoff past- book-      # page images + data/handoff/INSTRUCTIONS.md
+#   in Antigravity: "Follow backend/data/handoff/INSTRUCTIONS.md for past-XI pages 1-5"
+uv run qpg sources validate                 # check the JSON files it wrote
+uv run qpg sources assemble --import        # build records, then import (cutoff + dedup)
+```
+
+The tool writes one file per page to `data/extracted/<key>/pNNNN.json`, in the same schema the Claude extractor uses. Re-running `handoff` leaves out pages that already have a valid result.
+
+**Exercise pages** (`locate`): the top third of every book page is OCR'd locally (RapidOCR, cached in `data/ocr/`). A run of exercise pages starts at an "EXERCISE" banner, an exercise sub-heading ("Short Questions", "Numerical Questions"…) or a numbered MCQ block, and ends at the next chapter opener, back matter (answer keys, appendix, glossary) or 3 pages after the last exercise signal. Counting chapter openers gives each page its chapter. On XI Chemistry this keeps 27 of 275 pages, one exercise per chapter.
+
+**With the Claude API:**
 
 ```
 uv run qpg sources download                 # PDFs into data/raw/ (books are ~200 MB each)

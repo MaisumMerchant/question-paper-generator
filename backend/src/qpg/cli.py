@@ -148,7 +148,7 @@ def cmd_src_collect(args: argparse.Namespace) -> int:
 
 def cmd_src_assemble(args: argparse.Namespace) -> int:
     from .ingest import import_records
-    from .sources import assemble, pages, registry
+    from .sources import assemble, locate, pages, registry
 
     reg, srcs = _sources(args)
     out_dir = registry.DATA_DIR / "records"
@@ -158,7 +158,11 @@ def cmd_src_assemble(args: argparse.Namespace) -> int:
             print(f"{s.key}: nothing extracted yet")
             continue
         total = pages.page_count(s.pdf)
-        rep = assemble.past_paper(s, total, reg.min_year) if s.kind == "past_paper" else assemble.book(s, total)
+        if s.kind == "past_paper":
+            rep = assemble.past_paper(s, total, reg.min_year)
+        else:
+            plan = locate.load_plan(s)
+            rep = assemble.book(s, total, plan.chapter_of if plan else None)
         path = out_dir / f"{s.key}.json"
         path.write_text(json.dumps(rep.records, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"{s.key}: {rep.summary()}\n  -> {path}")
@@ -170,6 +174,46 @@ def cmd_src_assemble(args: argparse.Namespace) -> int:
             for e in r["errors"][:10]:
                 print("  !", e)
     return 0
+
+
+def cmd_src_locate(args: argparse.Namespace) -> int:
+    from .sources import locate
+
+    for s in _sources(args)[1]:
+        if s.kind != "book":
+            continue
+        p = locate.locate(s, workers=args.workers, force=args.force)
+        print(f"{s.key}: {len(p.openers)} chapter openers, {len(p.starts)} exercise starts, "
+              f"{len(p.pages)} exercise pages", flush=True)
+    return 0
+
+
+def cmd_src_handoff(args: argparse.Namespace) -> int:
+    from .sources import handoff
+
+    total = 0
+    for s in _sources(args)[1]:
+        n = handoff.export(s, force=args.force)
+        total += n
+        print(f"{s.key}: {n} page(s) to transcribe")
+    print(f"{total} page(s) in data/handoff/; instructions: data/handoff/INSTRUCTIONS.md")
+    return 0
+
+
+def cmd_src_validate(args: argparse.Namespace) -> int:
+    from .sources import handoff
+
+    bad = 0
+    for s in _sources(args)[1]:
+        if not s.extracted_dir.exists():
+            continue
+        problems = handoff.validate(s)
+        n = len(list(s.extracted_dir.glob("p*.json")))
+        print(f"{s.key}: {n} result file(s), {len(problems)} problem(s)")
+        for pr in problems[:20]:
+            print("  !", pr)
+        bad += len(problems)
+    return 1 if bad else 0
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
@@ -205,6 +249,18 @@ def main(argv: list[str] | None = None) -> int:
 
     s = with_sources(ssub.add_parser("status", help="pages and extraction progress per source"))
     s.set_defaults(fn=cmd_src_status)
+
+    s = with_sources(ssub.add_parser("locate", help="find exercise pages in books with local OCR (free)"))
+    s.add_argument("--workers", type=int, default=6)
+    s.add_argument("--force", action="store_true", help="re-run OCR instead of using the cache")
+    s.set_defaults(fn=cmd_src_locate)
+
+    s = with_sources(ssub.add_parser("handoff", help="export pages + instructions for an outside tool (Antigravity)"))
+    s.add_argument("--force", action="store_true", help="include pages that already have results")
+    s.set_defaults(fn=cmd_src_handoff)
+
+    s = with_sources(ssub.add_parser("validate", help="check result files written by an outside tool"))
+    s.set_defaults(fn=cmd_src_validate)
 
     s = with_sources(ssub.add_parser("extract", help="extract pages now with direct API calls (full price; for pilots)"))
     s.add_argument("--pages", help="e.g. 1-5,9 (default: all pages)")

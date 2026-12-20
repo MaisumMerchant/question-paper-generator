@@ -121,3 +121,74 @@ def test_request_params_shape(tmp_path):
 def test_parse_range():
     assert pages.parse_range("1-3,7,9-", 10) == [1, 2, 3, 7, 9, 10]
     assert pages.parse_range(None, 3) == [1, 2, 3]
+
+
+# --- exercise locator (rules tested on real OCR snippets from the XI Chemistry book) ---
+
+from qpg.sources import locate  # noqa: E402
+
+OCR = {
+    7: "STOICHIOMETRY | Chapter | TeachingPeriods | Assessment | Weightage | INTRODUCTION",
+    8: "1.1MOL.EANDAVOGADRO'SNUMBER | In routine work, we generally measure things",
+    24: "SUMMARY | withKeyTerms | Stoichiometry is the study of quantitative relationship",
+    25: "EXERCISE | MultipleChoiceQuestions | 1.Choose the correct answer | (i) | If the volume",
+    26: "Short Questions | 1. Define the following: | (i) Stoichiometry",
+    27: "5. Silver sulphide (AgzS) is an anti microbial agent. In an experiment 24.8g",
+    28: "ATOMIC | Chapter | STRUCTURE | TeachingPeriods | Assessment | Weightage | 10",
+    50: "Example2.4 | Write the electronie configuration of the following. | (a)S (Z=16) (b) Na* (c) Cr",
+    131: "(a) | (b) | (c) | (d) | (e) | Flg 6.4: (a) (b) (c) planes of symmetry",
+    107: "Real gas is that which obey van der Waal equation. It reaches to ideal behavior",
+    108: "(vii) Which one of the following statement is incorrect about the gas molecules? | (a) They "
+         "have large spaces | (b) They possess kinetic energy | (c) They move",
+    109: "NumericalQuestions | Gorakh hill station is coldest area of Sindh province",
+    110: "STATEOFMATTERII: | Chapter | LIQUIDS | Weightage | INTRODUCTION | TeachingPeriods",
+    265: "Short Questions | Define the following: | Primary and secondary cell",
+    266: "MCQSANSWERKEYS | MCQs No. | Chap# | (i) | (i) | (l) | (iv)",
+    267: "APPENDIX-1 | Multiples and Submultiples of SI Units",
+}
+
+
+def test_locator_classifiers():
+    assert locate.is_opener(OCR[7]) and locate.is_opener(OCR[110]) and not locate.is_opener(OCR[8])
+    assert locate.is_exercise_start(OCR[25])
+    assert locate.is_exercise_page(OCR[108]) and locate.is_exercise_page(OCR[109])
+    assert not locate.is_exercise_page(OCR[50]), "worked example is not an exercise"
+    assert not locate.is_exercise_page(OCR[131]), "figure labels are not an exercise"
+    assert locate.is_back_matter(OCR[266]) and locate.is_back_matter(OCR[267])
+
+
+def test_locator_plan_runs_and_chapters():
+    p = locate.plan(OCR)
+    assert p.openers == [7, 28, 110]
+    assert [25, 26, 27] == [n for n in p.pages if n < 28]
+    assert 107 in p.pages, "page before an exercise found without its banner is included"
+    assert 50 not in p.pages and 131 not in p.pages and 266 not in p.pages and 267 not in p.pages
+    assert p.chapter_of[25] == 1 and p.chapter_of[108] == 2
+
+
+def test_handoff_export_and_validate(tmp_path, monkeypatch):
+    import pypdfium2 as pdfium
+
+    from qpg.sources import handoff
+
+    monkeypatch.setattr("qpg.sources.registry.DATA_DIR", tmp_path)
+    monkeypatch.setattr(handoff, "HANDOFF_DIR", tmp_path / "handoff")
+    s = Source("past-XI", "past_paper", "XI", drive_id="x")
+    s.pdf.parent.mkdir(parents=True)
+    doc = pdfium.PdfDocument.new()
+    for _ in range(2):
+        doc.new_page(595, 842)
+    doc.save(str(s.pdf))
+    doc.close()
+
+    assert handoff.export(s) == 2
+    manifest = json.loads((tmp_path / "handoff" / "past-XI" / "manifest.json").read_text())
+    assert [p["page"] for p in manifest["pages"]] == [1, 2] and manifest["kind"] == "past_paper"
+    assert (tmp_path / "handoff" / "past-XI" / "p0001.jpg").exists()
+    assert "subject_in_header" in (tmp_path / "handoff" / "INSTRUCTIONS.md").read_text(encoding="utf-8")
+
+    (s.extracted_dir / "p0001.json").write_text(json.dumps({"subject_in_header": "", "items": []}))
+    (s.extracted_dir / "p0002.json").write_text("not json")
+    problems = handoff.validate(s)
+    assert len(problems) == 1 and "p0002" in problems[0]
+    assert handoff.export(s) == 1, "pages with results are not exported again"

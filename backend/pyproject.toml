@@ -33,3 +33,6 @@ dev = [
     "pypdfium2>=5.15.2",
     "pytest>=9.2.0",
 ]
+ingest = [
+    "rapidocr-onnxruntime>=1.4.4",
+]
