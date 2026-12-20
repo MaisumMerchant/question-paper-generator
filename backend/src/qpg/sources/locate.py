@@ -294,13 +294,79 @@ def index_round(total: int) -> ExercisePlan:
                         probes=sorted({max(1, round(total * f)) for f in PROBE_AT}))
 
 
+LESSON_TAIL = 2  # language books: a lesson's exercise is on its last two printed pages
+
+
+def printed_to_pdf(samples: list[tuple[int, int]]):
+    """Map printed page numbers to PDF pages from (printed, pdf) samples: straight
+    lines through them, extended past the ends. Handles a plain offset, a shift
+    partway through, and two printed pages per PDF page."""
+    pts = sorted({(pr, pdf) for pr, pdf in samples if pr > 0})
+    if not pts:
+        raise ValueError("no printed page number was read")
+    if len(pts) == 1:
+        offset = pts[0][1] - pts[0][0]
+        return lambda printed: printed + offset
+
+    (fx, fy), (lx, ly) = pts[0], pts[-1]
+    one_to_one = abs((ly - fy) / (lx - fx) - 1) < 0.15  # else e.g. two printed pages per PDF page
+
+    def to_pdf(printed: int) -> int:
+        if one_to_one and printed <= fx:  # beyond the samples: keep the nearest one's offset
+            return printed + fy - fx
+        if one_to_one and printed >= lx:
+            return printed + ly - lx
+        i = 0
+        while i < len(pts) - 2 and printed > pts[i + 1][0]:
+            i += 1
+        (x0, y0), (x1, y1) = pts[i], pts[i + 1]
+        return round(y0 + (printed - x0) * (y1 - y0) / (x1 - x0))
+
+    return to_pdf
+
+
+def lesson_round(total: int, lessons: list[dict], samples: list[tuple[int, int]],
+                 index: ExercisePlan) -> ExercisePlan:
+    """Urdu / Sindhi books, second round: the last printed pages of every lesson,
+    where its exercise is, each tagged with its lesson number. Keeps the index
+    round's pages so they are not asked again."""
+    to_pdf = printed_to_pdf(samples)
+    starts = sorted((c["start_page"], c["number"]) for c in lessons if c.get("start_page"))
+    chapter_of: dict[int, int] = {}
+    for i, (first, number) in enumerate(starts):
+        if i + 1 < len(starts):
+            last = max(starts[i + 1][0] - 1, first)
+            pages = range(to_pdf(max(first, last - LESSON_TAIL + 1)), to_pdf(last) + 1)
+        else:  # the last lesson runs to the end of the book
+            pages = range(total - LESSON_TAIL + 1, total + 1)
+        for pg in pages:
+            if 1 <= pg <= total:
+                chapter_of.setdefault(pg, number)
+    return ExercisePlan(pages=sorted(chapter_of), chapter_of=chapter_of,
+                        contents=index.contents, probes=index.probes)
+
+
+def _samples(src: Source) -> list[tuple[int, int]]:
+    """(printed, pdf) page numbers read in the index round."""
+    out = []
+    for path in sorted(src.extracted_dir.glob("n*.json")):
+        printed = json.loads(path.read_text(encoding="utf-8")).get("printed_page_number") or 0
+        out.append((printed, int(path.stem[1:])))
+    return out
+
+
 def locate(src: Source, workers: int = 4, force: bool = False) -> ExercisePlan:
     """Plan a book's exercise pages; with its chapter list (config/chapters.yaml)
     the plan is corrected from the contents (chapters.refine)."""
     from . import chapters
 
     if src.language != "en":
-        p = index_round(pagemod.page_count(src.pdf))
+        total = pagemod.page_count(src.pdf)
+        p = index_round(total)
+        lessons = chapters.load().get(src.klass, {}).get(src.subject or "", [])
+        samples = [x for x in _samples(src) if x[0] > 0]
+        if lessons and samples:
+            p = lesson_round(total, lessons, samples, p)
     else:
         texts = ocr_tops(src, workers, force)
         p = plan(texts)

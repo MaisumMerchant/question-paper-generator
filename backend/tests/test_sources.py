@@ -433,3 +433,19 @@ def test_language_books_start_with_an_index_round(tmp_path, monkeypatch):
                            ("n0045.json", '{"printed_page_number": "41"}', False),
                            ("n0045.json", '{}', False)]:
         assert (handoff.check(s, name, text) == []) is ok
+
+
+def test_printed_to_pdf_offsets_shifts_and_spreads():
+    assert locate.printed_to_pdf([(41, 46)])(100) == 105  # plain offset
+    shifted = locate.printed_to_pdf([(58, 58), (96, 96), (134, 136)])  # a shift partway through
+    assert shifted(80) == 80 and shifted(115) == 116 and shifted(150) == 152 and shifted(20) == 20
+    spread = locate.printed_to_pdf([(62, 32), (105, 54), (148, 76)])  # two printed pages per PDF page
+    assert spread(19) == 10 and spread(183) == 94
+
+
+def test_lesson_round_takes_each_lessons_last_two_pages():
+    lessons = [{"number": 1, "title": "a", "start_page": 10}, {"number": 2, "title": "b", "start_page": 16},
+               {"number": 3, "title": "c", "start_page": 20}]
+    p = locate.lesson_round(30, lessons, [(20, 22), (40, 42)], locate.index_round(30))
+    assert p.chapter_of == {16: 1, 17: 1, 20: 2, 21: 2, 29: 3, 30: 3}
+    assert p.contents == list(range(1, 13)) and p.probes == [9, 15, 21]
