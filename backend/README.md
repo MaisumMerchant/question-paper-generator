@@ -19,6 +19,7 @@ The Python service behind the exam paper pipeline: clean question bank, duplicat
 uv run qpg import questions.json [more.json ...]   # into the bank: cutoff + dedup
 uv run qpg build examples/blueprint-xi-physics.yaml [--seed 42]
 uv run qpg serve [--reload]                        # prints the admin dashboard address with its key
+uv run qpg serve --tunnel                          # same, reachable from phones through a Cloudflare quick tunnel
 ```
 
 ## Settings (environment variables)
@@ -72,6 +73,10 @@ Every render is a new `PaperVersion`, with both PDFs stored under `storage/paper
   - Typo fixes keep the question's original hashes, so re-importing the source merges into the fixed row instead of bringing the typo back.
 - Approval locks the paper and copies its final PDFs to `QPG_ARCHIVE_DIR/<class>/`.
 - A link is signed and can be revoked. It can't reach anything but its own paper.
+- Teachers reach this PC through `qpg serve --tunnel`. It needs `cloudflared` (`winget install Cloudflare.cloudflared`) but no Cloudflare account.
+  - Links work only while the server runs.
+  - The address changes on every start, so links sent before a restart stop working. Create fresh ones from the dashboard.
+  - A fixed address needs a named tunnel: a Cloudflare account and a domain.
 
 ## API
 
@@ -123,7 +128,7 @@ Results go to `data/extracted/<key>/pNNNN.json` (and `cNNNN.json` for a book's c
 
 **Assembly** (`assemble`):
 
-- **Past papers**: every table row becomes one question per sub-question or "OR" alternative, with its year. Rows without a year are the compilations' "important questions from new book" blocks; they are kept as new-syllabus questions. Sections in Urdu or Sindhi script are skipped: the bank is English-medium. Subject (running header), chapter and section headings carry forward across pages, and a row cut off at a page break is stitched back together. Only rows from `min_year` (2022) onward are kept.
+- **Past papers**: every table row becomes one question per sub-question or "OR" alternative, with its year. Rows without a year are the compilations' "important questions from new book" blocks; they are kept as new-syllabus questions. Urdu / Sindhi subjects (Urdu, Islamiat, Sindhi, Urdu-medium PST) get their language from the header script. Subject (running header), chapter and section headings carry forward across pages, and a row cut off at a page break is stitched back together. Only rows from `min_year` (2022) onward are kept.
 - **Books**: only the end-of-chapter exercises. MCQs go to section A, short and numerical questions to B, long questions to C. They count as new-syllabus and skip the year cutoff.
 - Questions that depend on a figure, passage or table are imported as `flagged` and stay out of papers until reviewed.
 - Marks are placeholders (A 1, B 4, C 10); blueprints set the printed marks.

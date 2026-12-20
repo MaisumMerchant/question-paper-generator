@@ -68,6 +68,7 @@ def _pool(db: Session, bp: Blueprint, spec: SectionSpec) -> list[Question]:
         Question.status == "approved",
         Question.klass == bp.header.klass,
         Question.subject == bp.header.subject,
+        Question.language == bp.language,
         Question.qtype == spec.type,
         Question.section == (spec.section or spec.code),
     )

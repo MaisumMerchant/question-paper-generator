@@ -212,13 +212,26 @@ def cmd_src_chapters(args: argparse.Namespace) -> int:
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
+    import os
+
     import uvicorn
 
     from . import settings
 
+    tunnel = None
+    if args.tunnel:
+        from . import tunnel as cf
+
+        tunnel, public = cf.start(args.port)
+        os.environ["QPG_PUBLIC_URL"] = settings.PUBLIC_URL = public  # env too, for --reload workers
+        print(f"tunnel: {public} (a new address each start: links sent before a restart stop working)")
     print(f"admin: http://{args.host}:{args.port}/admin?key={settings.admin_key()}")
-    print(f"review links will use {settings.PUBLIC_URL} (set QPG_PUBLIC_URL to the address teachers can reach)")
-    uvicorn.run("qpg.api:app", host=args.host, port=args.port, reload=args.reload)
+    print(f"review links use {settings.PUBLIC_URL}")
+    try:
+        uvicorn.run("qpg.api:app", host=args.host, port=args.port, reload=args.reload)
+    finally:
+        if tunnel is not None:
+            tunnel.terminate()
     return 0
 
 
@@ -283,6 +296,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8000)
     s.add_argument("--reload", action="store_true")
+    s.add_argument("--tunnel", action="store_true",
+                   help="also open a Cloudflare quick tunnel so teachers' phones can reach review links")
     s.set_defaults(fn=cmd_serve)
 
     args = p.parse_args(argv)

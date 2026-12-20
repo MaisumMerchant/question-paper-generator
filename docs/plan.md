@@ -35,13 +35,19 @@ Frontend: plain HTML pages served by the FastAPI app instead of a separate Next.
 
 Archive: approved PDFs go to `QPG_ARCHIVE_DIR`. Point it at a Google Drive for Desktop folder and they land in Drive with no API keys.
 
-## Decisions needed from you
+## Hosting (decided)
 
-1. **Hosting.** Teachers can only open links if the server is reachable from the internet. Options:
-   - (a) This PC with a Cloudflare tunnel: free, but works only while the PC is on.
-   - (b) A hosted server (Render / Railway) with Supabase Postgres: free tiers, always on, needs accounts.
-2. **Urdu, Islamiat and Sindhi banks.** The blueprint includes them, but so far we've kept the bank English-medium. Say if you want them; they need their own sources.
-3. **Phase 3, the WhatsApp Cloud API bot.** Needs a Meta Business account, a verified number and per-message fees. Until then, review links are shared with the WhatsApp share button.
+This PC, through a Cloudflare quick tunnel: `uv run qpg serve --tunnel`. It's free and needs no account.
+- Links work only while the PC and the server are on.
+- The address changes on every restart.
+
+Later, if needed: a named tunnel with a fixed address, or hosting on Render with Supabase.
+
+## Urdu, Islamiat, Sindhi (open)
+
+- The 2022+ past papers hold about 760 of these questions, already transcribed. Most aren't grouped by chapter, so they can't go into chapter-based papers yet.
+- Assembly keeps their language, and papers only take questions in their own language.
+- The Urdu, Sindhi and Islamiat STBB books haven't been downloaded. Their contents pages would give each lesson a chapter number.
 
 ## Phase 3: WhatsApp bot (later)
 
