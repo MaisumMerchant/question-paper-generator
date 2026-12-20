@@ -52,8 +52,9 @@ contents pages (`cNNNN`) the "contents" schema.
 {handoff.formats()}"""
 
 
-def _todo(src: Source) -> list[tuple[str, Path, dict]]:
-    """(name in pack, image, manifest entry) for this source's pages without a valid result."""
+def _todo(src: Source, include_done: bool = False) -> list[tuple[str, Path, dict]]:
+    """(name in pack, image, manifest entry) for this source's pages without a valid result
+    (every page with `include_done`)."""
     folder = handoff.HANDOFF_DIR / src.key
     manifest_path = folder / "manifest.json"
     if not manifest_path.exists():
@@ -62,20 +63,20 @@ def _todo(src: Source) -> list[tuple[str, Path, dict]]:
     out = []
     for hint in manifest.get("pages", []):
         name = f"p{hint['page']:04d}"
-        if handoff._problems(src, src.extracted_dir / f"{name}.json"):
+        if include_done or handoff._problems(src, src.extracted_dir / f"{name}.json"):
             entry = {"kind": src.kind, **{k: v for k, v in hint.items() if k != "page"}, "page": hint["page"]}
             out.append((f"{src.key}__{name}", folder / f"{name}.jpg", entry))
     for n in manifest.get("contents_pages", []):
         name = f"c{n:04d}"
-        if handoff._problems(src, src.extracted_dir / f"{name}.json"):
+        if include_done or handoff._problems(src, src.extracted_dir / f"{name}.json"):
             entry = {"kind": "contents", "class": src.klass, "subject": src.subject, "page": n}
             out.append((f"{src.key}__{name}", folder / f"{name}.jpg", entry))
     return [t for t in out if t[1].exists()]
 
 
-def pack(sources: list[Source], size: int = PACK_SIZE) -> list[Path]:
+def pack(sources: list[Source], size: int = PACK_SIZE, include_done: bool = False) -> list[Path]:
     """Write packs of `size` pages; old packs are replaced. Returns the zip paths."""
-    pages = [t for s in sources for t in _todo(s)]
+    pages = [t for s in sources for t in _todo(s, include_done)]
     if PACKS_DIR.exists():
         shutil.rmtree(PACKS_DIR)
     PACKS_DIR.mkdir(parents=True)

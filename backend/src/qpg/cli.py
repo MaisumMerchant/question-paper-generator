@@ -168,7 +168,7 @@ def cmd_src_validate(args: argparse.Namespace) -> int:
 def cmd_src_pack(args: argparse.Namespace) -> int:
     from .sources import packs
 
-    paths = packs.pack(_sources(args)[1], size=args.size)
+    paths = packs.pack(_sources(args)[1], size=args.size, include_done=args.all)
     for path in paths:
         print(f"{path.name}: {path.stat().st_size / 1e6:.1f} MB")
     print(f"{len(paths)} pack(s) in {packs.PACKS_DIR}" if paths else "nothing left to transcribe")
@@ -259,6 +259,7 @@ def main(argv: list[str] | None = None) -> int:
 
     s = with_sources(ssub.add_parser("pack", help="zip pages + instructions for a chat tool (Gemini)"))
     s.add_argument("--size", type=int, default=40, help="pages per pack")
+    s.add_argument("--all", action="store_true", help="also pack pages that already have a result")
     s.set_defaults(fn=cmd_src_pack)
 
     s = ssub.add_parser("unpack", help="check and save results returned for packs")
