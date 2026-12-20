@@ -51,7 +51,7 @@ Later, if needed: a named tunnel with a fixed address, or hosting on Render with
   - STBB has no Urdu-medium Islamiyat XI–XII.
 - **How they're read:** our page finder reads only English, so they go in two rounds instead of whole books.
   1. Index round (`urdu-index`, 3 packs, 105 pages): contents pages, plus 3 pages per book whose printed page number is read.
-  2. Exercise round (`urdu-exercises`, 12 packs, 474 pages): the last two printed pages of each lesson, tagged with the lesson number. The index round found 299 lessons; printed pages are mapped to PDF pages through the page numbers read (IX Urdu has two printed pages per PDF page).
+  2. Exercise round (`urdu-exercises`, 12 packs, 474 pages): the last two printed pages of each lesson, tagged with the lesson number. The index round found 255 lessons; printed pages are mapped to PDF pages through the page numbers read (IX Urdu has two printed pages per PDF page).
 - **After they come back:**
   1. ~~Build the lesson lists from the contents pages.~~ Done: config/chapters.yaml.
   2. Assemble the book exercises.
