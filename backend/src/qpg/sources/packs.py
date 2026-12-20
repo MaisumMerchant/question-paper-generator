@@ -23,17 +23,18 @@ from .registry import DATA_DIR, Registry, Source
 
 PACKS_DIR = DATA_DIR / "packs"
 PACK_SIZE = 40
-_NAME = re.compile(r"^(?P<key>[A-Za-z0-9-]+)__(?P<page>[pc]\d{4})\.json$")
+_NAME = re.compile(r"^(?P<key>[A-Za-z0-9-]+)__(?P<page>[pcn]\d{4})\.json$")
 _FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$")
 
 
-def pack_instructions(number: int, count: int) -> str:
-    return f"""# Transcription pack {number:03d}
+def pack_instructions(label: str, count: int) -> str:
+    return f"""# Transcription pack {label}
 
 This zip holds {count} scanned page images and `manifest.json`.
-Image names are `<source>__pNNNN.jpg` (a page with exam questions) or `<source>__cNNNN.jpg`
-(a page of a book's table of contents). `manifest.json` gives each image's `kind`
-(past_paper, book or contents), class, subject and, for book pages, a chapter hint.
+Image names are `<source>__pNNNN.jpg` (a page with exam questions), `<source>__cNNNN.jpg`
+(a possible page of a book's table of contents) or `<source>__nNNNN.jpg` (a page whose printed page
+number is wanted). `manifest.json` gives each image's `kind` (past_paper, book, contents or
+page_number), class, subject and, for book pages, a chapter hint.
 
 For EVERY image:
 
@@ -44,10 +45,11 @@ For EVERY image:
    no Markdown fences, no commentary. A page without questions still gets its file
    (with an empty list).
 
-Return all the JSON files together as ONE zip file. Do not guess text you cannot read.
+Return all the JSON files together as ONE zip file named `{label}-json.zip`. Do not guess text
+you cannot read.
 
 Kinds: past_paper pages use the "past_paper" schema, book pages the "book" schema,
-contents pages (`cNNNN`) the "contents" schema.
+contents pages (`cNNNN`) the "contents" schema, page_number pages (`nNNNN`) the "page number" schema.
 
 {handoff.formats()}"""
 
@@ -71,25 +73,33 @@ def _todo(src: Source, include_done: bool = False) -> list[tuple[str, Path, dict
         if include_done or handoff._problems(src, src.extracted_dir / f"{name}.json"):
             entry = {"kind": "contents", "class": src.klass, "subject": src.subject, "page": n}
             out.append((f"{src.key}__{name}", folder / f"{name}.jpg", entry))
+    for n in manifest.get("number_pages", []):
+        name = f"n{n:04d}"
+        if include_done or handoff._problems(src, src.extracted_dir / f"{name}.json"):
+            out.append((f"{src.key}__{name}", folder / f"{name}.jpg", {"kind": "page_number", "page": n}))
     return [t for t in out if t[1].exists()]
 
 
-def pack(sources: list[Source], size: int = PACK_SIZE, include_done: bool = False) -> list[Path]:
-    """Write packs of `size` pages; old packs are replaced. Returns the zip paths."""
+def pack(sources: list[Source], name: str, size: int = PACK_SIZE, include_done: bool = False) -> list[Path]:
+    """Write packs of `size` pages as data/packs/<name>/<name>-NNN.zip, replacing an
+    earlier set of the same name (other sets are left alone). Returns the zip paths."""
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name):
+        raise ValueError("pack name: lowercase letters, digits and dashes, e.g. urdu-index")
     pages = [t for s in sources for t in _todo(s, include_done)]
-    if PACKS_DIR.exists():
-        shutil.rmtree(PACKS_DIR)
-    PACKS_DIR.mkdir(parents=True)
+    folder = PACKS_DIR / name
+    if folder.exists():
+        shutil.rmtree(folder)
+    folder.mkdir(parents=True)
     paths = []
     for i in range(0, len(pages), size):
-        number = i // size + 1
         chunk = pages[i : i + size]
-        path = PACKS_DIR / f"pack-{number:03d}.zip"
+        label = f"{name}-{i // size + 1:03d}"
+        path = folder / f"{label}.zip"
         with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as z:  # JPEGs do not compress
-            z.writestr("INSTRUCTIONS.md", pack_instructions(number, len(chunk)))
-            z.writestr("manifest.json", json.dumps({name: entry for name, _, entry in chunk}, indent=1))
-            for name, image, _ in chunk:
-                z.write(image, f"{name}.jpg")
+            z.writestr("INSTRUCTIONS.md", pack_instructions(label, len(chunk)))
+            z.writestr("manifest.json", json.dumps({n: entry for n, _, entry in chunk}, indent=1))
+            for img_name, image, _ in chunk:
+                z.write(image, f"{img_name}.jpg")
         paths.append(path)
     return paths
 
@@ -127,7 +137,7 @@ def unpack(paths: list[Path], registry: Registry, force: bool = False) -> Unpack
                 continue
             m = _NAME.match(name)
             if not m:
-                rep.problems.append(f"{name}: not named <source>__pNNNN.json")
+                rep.problems.append(f"{name}: not named <source>__pNNNN.json (or cNNNN / nNNNN)")
                 continue
             src = registry.sources.get(m["key"])
             if src is None:

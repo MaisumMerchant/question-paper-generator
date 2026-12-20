@@ -125,10 +125,12 @@ class ExercisePlan:
     openers: list[int] = field(default_factory=list)
     starts: list[int] = field(default_factory=list)
     contents: list[int] = field(default_factory=list)  # the book's table of contents
+    probes: list[int] = field(default_factory=list)  # pages whose printed number is read, for the offset
 
     def as_dict(self) -> dict:
         return {"pages": self.pages, "chapter_of": {str(k): v for k, v in self.chapter_of.items()},
-                "openers": self.openers, "starts": self.starts, "contents": self.contents}
+                "openers": self.openers, "starts": self.starts, "contents": self.contents,
+                "probes": self.probes}
 
 
 def _norm(text: str) -> str:
@@ -281,13 +283,15 @@ def plan_path(src: Source) -> Path:
 
 
 CONTENTS_SEARCH_PAGES = 12  # language books: where to look for the contents
+PROBE_AT = (0.3, 0.5, 0.7)  # language books: where to read printed page numbers
 
 
-def whole_book(total: int) -> ExercisePlan:
-    """Urdu / Sindhi books: the OCR here reads only Latin script, so every page is
-    sent and the transcriber sorts lessons, exercises and other pages itself. The
-    first pages are also sent as contents candidates (it says which really are)."""
-    return ExercisePlan(pages=list(range(1, total + 1)), contents=list(range(1, min(CONTENTS_SEARCH_PAGES, total) + 1)))
+def index_round(total: int) -> ExercisePlan:
+    """Urdu / Sindhi books, first round. The OCR here reads only Latin script, so the
+    transcriber reads the contents (the first pages, as candidates) and the printed
+    number of a few pages; the lesson ranges then give the exercise pages."""
+    return ExercisePlan(contents=list(range(1, min(CONTENTS_SEARCH_PAGES, total) + 1)),
+                        probes=sorted({max(1, round(total * f)) for f in PROBE_AT}))
 
 
 def locate(src: Source, workers: int = 4, force: bool = False) -> ExercisePlan:
@@ -296,7 +300,7 @@ def locate(src: Source, workers: int = 4, force: bool = False) -> ExercisePlan:
     from . import chapters
 
     if src.language != "en":
-        p = whole_book(pagemod.page_count(src.pdf))
+        p = index_round(pagemod.page_count(src.pdf))
     else:
         texts = ocr_tops(src, workers, force)
         p = plan(texts)
@@ -315,4 +319,4 @@ def load_plan(src: Source) -> ExercisePlan | None:
         return None
     d = json.loads(path.read_text(encoding="utf-8"))
     return ExercisePlan(d["pages"], {int(k): v for k, v in d["chapter_of"].items()}, d["openers"], d["starts"],
-                        d.get("contents", []))
+                        d.get("contents", []), d.get("probes", []))

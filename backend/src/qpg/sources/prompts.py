@@ -172,3 +172,16 @@ CONTENTS_SCHEMA = {
     "required": ["is_contents", "chapters"],
     "additionalProperties": False,
 }
+
+
+PAGE_NUMBER_SYSTEM = """\
+You read one page of a scanned textbook and report the page number printed on it (usually in a
+corner at the top or bottom; it may be in Urdu or Arabic digits). Return it as a plain integer, or 0
+if no page number is printed."""
+
+PAGE_NUMBER_SCHEMA = {
+    "type": "object",
+    "properties": {"printed_page_number": {"type": "integer"}},
+    "required": ["printed_page_number"],
+    "additionalProperties": False,
+}

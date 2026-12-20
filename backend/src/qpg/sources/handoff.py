@@ -17,7 +17,7 @@ import shutil
 
 from . import pages as pagemod
 from .prompts import (BOOK_SCHEMA, BOOK_SYSTEM, CONTENTS_SCHEMA, CONTENTS_SYSTEM, PAST_PAPER_SCHEMA,
-                      PAST_PAPER_SYSTEM)
+                      PAST_PAPER_SYSTEM, PAGE_NUMBER_SCHEMA, PAGE_NUMBER_SYSTEM)
 from .locate import load_plan
 from .registry import DATA_DIR, Source
 
@@ -44,6 +44,8 @@ Use the `hints` in the manifest (class, subject, chapter) only as context.
 
 For every page in `contents_pages`, look at `data/handoff/<key>/cNNNN.jpg` and write
 `data/extracted/<key>/cNNNN.json` matching the "contents" schema at the end.
+For every page in `number_pages`, look at `data/handoff/<key>/nNNNN.jpg` and write
+`data/extracted/<key>/nNNNN.json` matching the "page number" schema at the end.
 
 """ + formats()
 
@@ -85,6 +87,18 @@ Schema:
 ```json
 {json.dumps(CONTENTS_SCHEMA, indent=1)}
 ```
+
+---
+
+## page number pages (nNNNN.jpg)
+
+{PAGE_NUMBER_SYSTEM}
+
+Schema:
+
+```json
+{json.dumps(PAGE_NUMBER_SCHEMA, indent=1)}
+```
 """
 
 
@@ -116,26 +130,29 @@ def export(src: Source, force: bool = False) -> int:
         if n in chapters:
             hint["chapter_number_hint"] = chapters[n]
         todo.append(hint)
-    contents = _export_contents(src, folder, force)
-    keep = {f"p{h['page']:04d}.jpg" for h in todo} | {f"c{n:04d}.jpg" for n in contents}
+    plan = load_plan(src) if src.kind == "book" else None
+    contents = _export_extra(src, folder, "c", plan.contents if plan else [], force)
+    probes = _export_extra(src, folder, "n", plan.probes if plan else [], force)
+    keep = ({f"p{h['page']:04d}.jpg" for h in todo} | {f"c{n:04d}.jpg" for n in contents}
+            | {f"n{n:04d}.jpg" for n in probes})
     for stale in folder.glob("*.jpg"):  # pages the plan no longer wants
         if stale.name not in keep:
             stale.unlink()
     manifest = {"key": src.key, "kind": src.kind, "class": src.klass, "subject": src.subject,
-                "output_dir": f"data/extracted/{src.key}", "pages": todo, "contents_pages": contents}
+                "output_dir": f"data/extracted/{src.key}", "pages": todo, "contents_pages": contents,
+                "number_pages": probes}
     (folder / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     src.extracted_dir.mkdir(parents=True, exist_ok=True)
     (HANDOFF_DIR / "INSTRUCTIONS.md").write_text(instructions(), encoding="utf-8")
-    return len(todo) + len(contents)
+    return len(todo) + len(contents) + len(probes)
 
 
-def _export_contents(src: Source, folder, force: bool) -> list[int]:
-    plan = load_plan(src) if src.kind == "book" else None
-    numbers = plan.contents if plan else []
+def _export_extra(src: Source, folder, prefix: str, numbers: list[int], force: bool) -> list[int]:
+    """Contents pages (c) and page-number probes (n): same image, own result file."""
     todo = []
     for n, image in zip(numbers, pagemod.render(src.pdf, src.pages_dir, numbers)):
-        target = folder / f"c{n:04d}.jpg"
-        if not force and not _problems(src, src.extracted_dir / f"c{n:04d}.json"):
+        target = folder / f"{prefix}{n:04d}.jpg"
+        if not force and not _problems(src, src.extracted_dir / f"{prefix}{n:04d}.json"):
             target.unlink(missing_ok=True)
             continue
         shutil.copy2(image, target)
@@ -155,8 +172,10 @@ def _problems(src: Source, path) -> list[str]:
 
 
 def check(src: Source, name: str, text: str) -> list[str]:
-    """What is wrong with one result named pNNNN.json / cNNNN.json ([] = fine)."""
-    if name.startswith("c"):
+    """What is wrong with one result named pNNNN / cNNNN / nNNNN.json ([] = fine)."""
+    if name.startswith("n"):
+        schema, list_key = PAGE_NUMBER_SCHEMA, None
+    elif name.startswith("c"):
         schema, list_key = CONTENTS_SCHEMA, "chapters"
     else:
         schema, list_key = (PAST_PAPER_SCHEMA if src.kind == "past_paper" else BOOK_SCHEMA), "items"
@@ -169,6 +188,8 @@ def check(src: Source, name: str, text: str) -> list[str]:
     missing = [k for k in schema["required"] if k not in data]
     if missing:
         return [f"{name}: missing {missing}"]
+    if list_key is None:
+        return [] if isinstance(data.get("printed_page_number"), int) else [f"{name}: page number is not an integer"]
     item_req = schema["properties"][list_key]["items"]["required"]
     out = []
     for i, item in enumerate(data.get(list_key, [])):
@@ -180,5 +201,5 @@ def check(src: Source, name: str, text: str) -> list[str]:
 
 def validate(src: Source) -> list[str]:
     """Check every result file the outside tool has written so far."""
-    paths = sorted(src.extracted_dir.glob("p*.json")) + sorted(src.extracted_dir.glob("c*.json"))
+    paths = [p for prefix in "pcn" for p in sorted(src.extracted_dir.glob(f"{prefix}*.json"))]
     return [p for path in paths for p in _problems(src, path)]

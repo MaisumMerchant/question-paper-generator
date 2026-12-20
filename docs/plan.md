@@ -49,7 +49,9 @@ Later, if needed: a named tunnel with a fixed address, or hosting on Render with
   - Urdu Lazmi IX–X, Islamiyat IX–X (Urdu), Sindhi Lazmi IX–X, Asaan Sindhi IX–X;
   - Gulzar-e-Urdu XI and XII, Sindhi Lazmi XI–XII.
   - STBB has no Urdu-medium Islamiyat XI–XII.
-- **How they're read:** our page finder reads only English, so whole books go to Gemini: 31 packs, 1,238 pages. Gemini sorts lesson starts, exercises and contents itself.
+- **How they're read:** our page finder reads only English, so they go in two rounds instead of whole books.
+  1. Index round (`urdu-index`, 3 packs, 105 pages): contents pages, plus 3 pages per book whose printed page number is read.
+  2. Exercise round: from the lesson start pages and the page offset, only the last pages of each lesson, tagged with the lesson number.
 - **After they come back:**
   1. Build the lesson lists from the contents pages.
   2. Assemble the book exercises.

@@ -388,8 +388,8 @@ def test_pack_and_unpack_round_trip(tmp_path, monkeypatch):
     doc.close()
     handoff.export(s)
 
-    zips = packs.pack([s], size=2)
-    assert [z.name for z in zips] == ["pack-001.zip", "pack-002.zip"]
+    zips = packs.pack([s], "test", size=2)
+    assert [z.name for z in zips] == ["test-001.zip", "test-002.zip"]
     with zipfile.ZipFile(zips[0]) as z:
         names = sorted(z.namelist())
         assert names == ["INSTRUCTIONS.md", "manifest.json", "past-XI__p0001.jpg", "past-XI__p0002.jpg"]
@@ -407,7 +407,7 @@ def test_pack_and_unpack_round_trip(tmp_path, monkeypatch):
     assert len(rep.problems) == 1 and "p0002" in rep.problems[0]
     assert json.loads((s.extracted_dir / "p0001.json").read_text())["subject_in_header"] == "PHYSICS"
 
-    assert [z.name for z in packs.pack([s], size=2)] == ["pack-001.zip"], "done pages are not packed again"
+    assert [z.name for z in packs.pack([s], "test", size=2)] == ["test-001.zip"], "done pages are not packed again"
 
 
 def test_urdu_medium_section_after_english_one_keeps_its_language(src):
@@ -423,6 +423,13 @@ def test_urdu_medium_section_after_english_one_keeps_its_language(src):
     assert assemble.subject_and_language("سنڌي") == ("Sindhi", "sd")
 
 
-def test_language_books_send_every_page():
-    p = locate.whole_book(150)
-    assert p.pages == list(range(1, 151)) and p.contents == list(range(1, 13)) and not p.chapter_of
+def test_language_books_start_with_an_index_round(tmp_path, monkeypatch):
+    from qpg.sources import handoff
+
+    p = locate.index_round(150)
+    assert p.pages == [] and p.contents == list(range(1, 13)) and p.probes == [45, 75, 105]
+    s = Source("book-IX-Urdu", "book", "IX", subject="Urdu", language="ur")
+    for name, text, ok in [("n0045.json", '{"printed_page_number": 41}', True),
+                           ("n0045.json", '{"printed_page_number": "41"}', False),
+                           ("n0045.json", '{}', False)]:
+        assert (handoff.check(s, name, text) == []) is ok

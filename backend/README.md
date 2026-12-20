@@ -104,16 +104,21 @@ A review link reaches the same paper actions at `/r/<link>/api` (`/candidates/{q
 
 ## Getting questions in (`qpg sources`)
 
-Sources are listed in [config/sources.yaml](config/sources.yaml): the four chapter-wise 10-year past-paper compilations (Google Drive) and the English-medium STBB books (`ebooks.stbb.edu.pk`). All of them are scans. Page images are handed to an outside vision tool, which returns one JSON result per page: Google Antigravity working in this folder (`handoff`), or any chat tool such as Gemini through zip packs (`pack` / `unpack`).
+Sources are listed in [config/sources.yaml](config/sources.yaml): the four chapter-wise 10-year past-paper compilations (Google Drive) and the STBB books (`ebooks.stbb.edu.pk`): English-medium subjects plus the Urdu, Sindhi and Islamiat (Urdu) books. All of them are scans. Page images are handed to an outside vision tool, which returns one JSON result per page: Google Antigravity working in this folder (`handoff`), or any chat tool such as Gemini through zip packs (`pack` / `unpack`).
 
 ```
 uv run qpg sources download                 # PDFs into data/raw/ (books are ~200 MB each)
 uv run qpg sources locate book-             # books: find exercise + contents pages (local OCR)
 uv run qpg sources handoff                  # page images + data/handoff/INSTRUCTIONS.md
 #   in Antigravity: "Follow backend/data/handoff/INSTRUCTIONS.md for ..."
-uv run qpg sources pack                     # or: data/packs/pack-NNN.zip, 40 pages + instructions each
+uv run qpg sources pack --name urdu-index   # or: data/packs/urdu-index/urdu-index-NNN.zip, 40 pages + instructions each
 #   in Gemini: upload a pack, "Follow INSTRUCTIONS.md in this zip; return the JSON files as one zip"
 uv run qpg sources unpack ~/Downloads/results.zip   # check the returned files and file them
+```
+
+Urdu and Sindhi books can't be located by the local OCR, which reads only Latin script. They go in two rounds. The first, index round sends the first 12 pages as contents candidates, plus 3 pages whose printed page number is read (`nNNNN`), giving the offset between printed and PDF pages. The second sends the last pages of each lesson.
+
+```
 uv run qpg sources validate                 # check the JSON files it wrote
 uv run qpg sources status                   # pages and results per source
 uv run qpg sources chapters --list          # chapter list per class/subject -> config/chapters.yaml
