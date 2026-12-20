@@ -166,6 +166,47 @@ def test_locator_plan_runs_and_chapters():
     assert p.chapter_of[25] == 1 and p.chapter_of[108] == 2
 
 
+# Real snippets from other books, one per rule added after the first full run.
+OTHER = {
+    "misread_banner": "18 | ENERCISE | A.ENCIRCLETHECORRECTANSWER: | 1. | To \"bake a cake\" is an example of:",
+    "layout_opener": "5 | 1 | PROBLEM | 1 | Unit | SOLVINGAND",
+    "contents": "CONTENTS | PAGE NO. | CHAPTERNAME | CHAPTER | 01 | 01 | Biological Molecules",
+    "body_with_intro": "Unit-16 First Law of Thermodynamies | Introduction: | In this unit, we explore",
+    "numbered_mcq": "Unit-15 Moleeular Theory of Gases | 4.The Avogadro's number is the number of molecules in: "
+                    "| (a) One mole of a substance | (b) One kg of a substance | (c) one gram | (d) one litre",
+    "instruction_not_back_matter": "Unit5:Applications andImpactsof Computing | 3.Provideshort answers to "
+                                   "thefollowingquestions.",
+    "lettered_section": "B.Identify and classify the following irdbligations and rights: | Abiding by law",
+}
+
+
+def test_locator_rules_from_other_books():
+    assert locate.is_exercise_start(OTHER["misread_banner"])
+    assert locate.is_opener(OTHER["layout_opener"]) and locate.opener_number(OTHER["layout_opener"]) == 1
+    assert not locate.is_opener(OTHER["contents"])
+    assert locate.is_exercise_page(OTHER["numbered_mcq"])
+    assert not locate.is_back_matter(OTHER["instruction_not_back_matter"])
+    assert locate.is_exercise_page(OTHER["instruction_not_back_matter"])
+    assert locate.is_exercise_page(OTHER["lettered_section"])
+    assert locate.header_chapter("Chapterl | BiologicalMolecules | text") == 1
+    assert locate.header_chapter("Unit-I5 Molecular Theory of Gases | text") == 15
+    assert locate.header_chapter("Unit I:Pbysics and Measurements | text") == 1
+    assert locate.header_chapter("Unit Name | Weightage") is None
+
+
+def test_locator_running_header_numbers_and_lead_in():
+    texts = {
+        5: "15 | Unit | MolecularTheoryof Gases | TencbingPeriods | 07",
+        6: OTHER["body_with_intro"].replace("16", "15"),
+        16: "Unit-15 Molecular Theory of Gases | SUMMARY | Temperature is a measure",
+        17: "Unit-15 Molecular Theory of Gases | CONCEPT | MAP | Temperature scales",
+        18: OTHER["numbered_mcq"],
+    }
+    p = locate.plan(texts)
+    assert p.openers == [5], "a body page repeating the chapter number is not an opener"
+    assert p.pages == [17, 18] and p.chapter_of[18] == 15, "chapter from the running header"
+
+
 def test_handoff_export_and_validate(tmp_path, monkeypatch):
     import pypdfium2 as pdfium
 

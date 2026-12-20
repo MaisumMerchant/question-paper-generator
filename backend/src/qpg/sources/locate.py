@@ -7,9 +7,14 @@ Rules:
   - a chapter opener is a page whose top mentions "Chapter" together with the
     opener's usual furniture ("Teaching Periods", "Students will be able to",
     "Learning Outcomes", "Introduction")
+  - or the opener's layout: the number and "Unit"/"Chapter" as separate items
+    ("1 | Unit | PROBLEM SOLVING", "Chapter | 01 | IDEOLOGY")
   - an exercise starts on a page whose top says "EXERCISE(S)" / "REVIEW QUESTIONS"
+    (OCR misreads the banner as "ENERCISE", "FXERCISE": only "ercise" is matched)
   - it continues on the following pages until the next chapter opener, a
-    glossary / index / answers / bibliography page, or MAX_RUN pages
+    glossary / index / answers / bibliography page, or RUN_AFTER_SIGNAL pages
+  - the chapter number comes from the running header ("Chapter 15 | Homeostasis",
+    "Unit-15 Molecular Theory") when the book has one, else from counting openers
 """
 
 from __future__ import annotations
@@ -29,17 +34,34 @@ THREADS_PER_WORKER = 2
 CHUNK = 20  # pages per task; the cache is saved after every finished task
 
 # OCR often runs words together ("MCQSANSWERKEYS"), so no \b word boundaries.
-_EXERCISE = re.compile(r"exercises?|review\s*questions", re.I)
+_EXERCISE = re.compile(r"ercises?|review\s*questions|end\s*of\s*(unit|chapter)\s*questions", re.I)
 _SUBHEADING = re.compile(
     r"multiple\s*choice\s*questions|short\s*(answer\s*)?questions|long\s*(answer\s*)?questions"
-    r"|numerical\s*(questions|problems)|choose\s*the\s*correct|comprehensive\s*questions", re.I)
+    r"|numerical\s*(questions|problems)|choose\s*the\s*correct|comprehensive\s*questions"
+    r"|encircle\s*the\s*correct|respond\s*the\s*following|section\s*\(?\s*[a-d]\s*\)?\s*:"
+    r"|[cse]rqs\b|provide\s*short|answer\s*the\s*following|give\s*short\s*answers"
+    r"|(?:^|\|)\s*[A-D]\s*[.)]\s*(?:identify|answer|fill|match|choose|encircle|respond|write|tick|give|define)",
+    re.I)
+# The page just before an exercise: its banner and first MCQs may sit below the OCR'd top.
+_LEAD_IN = re.compile(r"summary|concept\s*map|career\s*opportunities|key\s*points", re.I)
+LEAD_IN_WINDOW = 3
 _OPTION = re.compile(r"\(\s*[a-d]\s*\)", re.I)
-_ROMAN_ITEM = re.compile(r"\(\s*(?:i{1,3}|iv|vi{0,3}|ix|xi{0,3}|xiv|xv)\s*\)", re.I)
+# An item number: "(iv)", "viii)", or "4." / "12)" at the start of an OCR item.
+_ITEM = re.compile(r"(?:\(\s*|(?:^|\|)\s*)(?:i{1,3}|iv|vi{0,3}|ix|xi{0,3}|xiv|xv)\s*\)"
+                   r"|(?:^|\|)\s*\d{1,2}\s*[.)]\s*[A-Za-z]", re.I)
 _NOT_EXERCISE = re.compile(r"example|fig\s*\.?\s*\d|activity|solution", re.I)
 _OPENER_FURNITURE = re.compile(
-    r"teaching\s*periods|students\s*will\s*be\s*able|learning\s*outcomes|weightage|introduction", re.I)
+    # "Teaching Periods" is often misread ("TeaebiugPeriods"), so only "periods".
+    r"periods|students\s*will\s*be\s*able|learning\s*outcomes|introduction|major\s*concept"
+    r"|you\s*will\s*learn", re.I)
+_OPENER_LAYOUT = re.compile(
+    r"(?:^|\|)\s*(?:(\d{1,2})\s*\|\s*(?:unit|chapter)|(?:unit|chapter)\s*\|\s*(\d{1,2}))\s*(?:\||$)", re.I)
+# Running header: "Chapter 15", "Chapterl", "Unit-I5", "Unit I:Physics" (OCR reads 1 as l or I).
+_HEADER = re.compile(r"(?:chapter|unit)\s*[-:.]?\s*([0-9lIO]{1,2})(?![0-9a-z])", re.I)
+_DIGITS = str.maketrans("lIiOo", "11100")
+MAX_CHAPTER = 40
 _CHAPTER = re.compile(r"\b(chapter|unit)\b", re.I)
-_BACK_MATTER = re.compile(r"glossary|index|bibliography|answers?\s*keys?|answers?\s*to|appendix|references", re.I)
+_BACK_MATTER = re.compile(r"glossary|index|bibliography|answers?\s*keys?|answers?\s*to\s*(?:exercises|mcqs|problems|numericals|self)|appendix|references", re.I)
 _SQUASH = re.compile(r"(?<=[a-z])(?=[A-Z])")  # "MultipleChoiceQuestions" -> "Multiple Choice Questions"
 
 
@@ -108,7 +130,26 @@ def _norm(text: str) -> str:
 
 def is_opener(text: str) -> bool:
     t = _norm(text)
-    return bool(_CHAPTER.search(t) and _OPENER_FURNITURE.search(t))
+    if re.search(r"contents", t, re.I):
+        return False
+    return bool(_CHAPTER.search(t) and _OPENER_FURNITURE.search(t)) or bool(_OPENER_LAYOUT.search(t))
+
+
+def _number(raw: str) -> int | None:
+    n = int(raw.translate(_DIGITS))
+    return n if 1 <= n <= MAX_CHAPTER else None
+
+
+def opener_number(text: str) -> int | None:
+    m = _OPENER_LAYOUT.search(_norm(text))
+    return _number(m.group(1) or m.group(2)) if m else None
+
+
+def header_chapter(text: str) -> int | None:
+    """Chapter number from a running header in the first two OCR items."""
+    head = " ".join(text.split(" | ")[:2])
+    m = _HEADER.search(head)
+    return _number(m.group(1)) if m else None
 
 
 def is_exercise_start(text: str) -> bool:
@@ -119,15 +160,18 @@ def is_exercise_page(text: str) -> bool:
     """Exercise sub-headings, or a numbered MCQ block, in the top of the page.
 
     Option letters alone also show up in worked examples and figure labels, so
-    an MCQ block needs a roman-numeral item number too and no example/figure."""
+    an MCQ block needs an item number too ("(iv)", "viii)", "4.") and no
+    example/figure."""
     t = _norm(text)
     if _SUBHEADING.search(t):
         return True
-    return len(_OPTION.findall(t)) >= 3 and bool(_ROMAN_ITEM.search(t)) and not _NOT_EXERCISE.search(t)
+    return len(_OPTION.findall(t)) >= 3 and bool(_ITEM.search(t)) and not _NOT_EXERCISE.search(t)
 
 
 def is_back_matter(text: str) -> bool:
-    return bool(_BACK_MATTER.search(_norm(text)))
+    """A glossary / index / answers heading in the first two OCR items (a heading,
+    not "provide short answers to the following" inside an exercise)."""
+    return bool(_BACK_MATTER.search(_norm(" | ".join(text.split(" | ")[:2]))))
 
 
 def plan(texts: dict[int, str]) -> ExercisePlan:
@@ -146,8 +190,14 @@ def plan(texts: dict[int, str]) -> ExercisePlan:
 
     for n in sorted(texts):
         t = texts[n]
-        if is_opener(t):
-            chapter += 1
+        h = header_chapter(t)
+        # A page that repeats the current chapter's number is a body page, even if
+        # its top says "Introduction" or "Learning outcomes".
+        repeats = h is not None and h == chapter and (opener_number(t) in (None, chapter))
+        if h is not None:
+            chapter = h
+        if is_opener(t) and not repeats:
+            chapter = opener_number(t) or header_chapter(t) or chapter + 1
             p.openers.append(n)
             openers.add(n)
             run_left = 0
@@ -168,6 +218,17 @@ def plan(texts: dict[int, str]) -> ExercisePlan:
         if run_left:
             add(n)
             run_left -= 1
+    # Fill the gap between a summary / concept map page and the exercise found after it.
+    for s in list(p.starts):
+        for m in range(s - 1, s - 1 - LEAD_IN_WINDOW, -1):
+            if m in openers or m not in texts:
+                break
+            if _LEAD_IN.search(_norm(texts[m])):
+                for k in range(m + 1, s):
+                    if k not in p.chapter_of:
+                        p.pages.append(k)
+                        p.chapter_of[k] = p.chapter_of.get(s, chapter)
+                break
     p.pages.sort()
     return p
 
