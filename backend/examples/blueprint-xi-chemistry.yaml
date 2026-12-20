@@ -1,0 +1,30 @@
+# A paper blueprint: header, page target and sections.
+# Build it with:  uv run qpg build examples/blueprint-xi-chemistry.yaml
+header:
+  institute: LIFE EDUCATION CENTRE
+  module: 3
+  class: XI
+  subject: Chemistry
+  total_marks: 50
+  time: 2 hours
+language: en          # en | ur | sd | ar  (sets direction and fonts)
+target_pages: 2       # auto-fit shrinks the font (11.8pt -> 10pt) to land on this
+sections:
+  - code: A
+    title: "SECTION 'A' (MCQs)"
+    instruction: Choose the correct answer.
+    type: mcq
+    count: 12
+    chapters: [1, 2, 3, 4]
+  - code: B
+    title: "SECTION 'B' (Short Questions)"
+    instruction: Attempt any 5 questions. Each question carries 4 marks.
+    type: short
+    count: 8
+    chapters: [1, 2, 3, 4]
+  - code: C
+    title: "SECTION 'C' (Detailed Questions)"
+    instruction: Attempt any 2 questions.
+    type: long
+    count: 3
+    chapters: [1, 2, 3, 4]
