@@ -148,9 +148,10 @@ def cmd_src_collect(args: argparse.Namespace) -> int:
 
 def cmd_src_assemble(args: argparse.Namespace) -> int:
     from .ingest import import_records
-    from .sources import assemble, locate, pages, registry
+    from .sources import assemble, chapters, locate, pages, registry
 
     reg, srcs = _sources(args)
+    table = chapters.load()
     out_dir = registry.DATA_DIR / "records"
     out_dir.mkdir(parents=True, exist_ok=True)
     for s in srcs:
@@ -163,6 +164,7 @@ def cmd_src_assemble(args: argparse.Namespace) -> int:
         else:
             plan = locate.load_plan(s)
             rep = assemble.book(s, total, plan.chapter_of if plan else None)
+        chapters.fill_titles(rep.records, table)
         path = out_dir / f"{s.key}.json"
         path.write_text(json.dumps(rep.records, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"{s.key}: {rep.summary()}\n  -> {path}")
@@ -209,11 +211,31 @@ def cmd_src_validate(args: argparse.Namespace) -> int:
             continue
         problems = handoff.validate(s)
         n = len(list(s.extracted_dir.glob("p*.json")))
-        print(f"{s.key}: {n} result file(s), {len(problems)} problem(s)")
+        c = len(list(s.extracted_dir.glob("c*.json")))
+        print(f"{s.key}: {n} result file(s){f', {c} contents page(s)' if c else ''}, {len(problems)} problem(s)")
         for pr in problems[:20]:
             print("  !", pr)
         bad += len(problems)
     return 1 if bad else 0
+
+
+def cmd_src_chapters(args: argparse.Namespace) -> int:
+    from .sources import chapters
+
+    books = [s for s in _sources(args)[1] if s.kind == "book"]
+    table = chapters.collect(books)
+    for klass, subjects in table.items():
+        print(f"Class {klass}")
+        for subject, chs in subjects.items():
+            print(f"  {subject}: {len(chs)} chapters")
+            if args.list:
+                for ch in chs:
+                    print(f"     {ch['number']:>2}. {ch['title']}")
+    missing = [s.key for s in books if not s.extracted_dir.exists() or not any(s.extracted_dir.glob("c*.json"))]
+    if missing:
+        print("no contents results yet:", ", ".join(missing))
+    print(f"-> {chapters.CHAPTERS_FILE}")
+    return 0
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
@@ -275,6 +297,10 @@ def main(argv: list[str] | None = None) -> int:
     s = ssub.add_parser("collect", help="save results of finished batches")
     s.add_argument("batch_ids", nargs="*")
     s.set_defaults(fn=cmd_src_collect)
+
+    s = with_sources(ssub.add_parser("chapters", help="chapter list per class/subject from contents pages"))
+    s.add_argument("--list", action="store_true", help="print every chapter title")
+    s.set_defaults(fn=cmd_src_chapters)
 
     s = with_sources(ssub.add_parser("assemble", help="build question records from extracted pages"))
     s.add_argument("--import", dest="do_import", action="store_true", help="also import into the bank")

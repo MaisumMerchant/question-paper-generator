@@ -118,10 +118,11 @@ class ExercisePlan:
     chapter_of: dict[int, int] = field(default_factory=dict)  # exercise page -> chapter number (opener count)
     openers: list[int] = field(default_factory=list)
     starts: list[int] = field(default_factory=list)
+    contents: list[int] = field(default_factory=list)  # the book's table of contents
 
     def as_dict(self) -> dict:
         return {"pages": self.pages, "chapter_of": {str(k): v for k, v in self.chapter_of.items()},
-                "openers": self.openers, "starts": self.starts}
+                "openers": self.openers, "starts": self.starts, "contents": self.contents}
 
 
 def _norm(text: str) -> str:
@@ -172,6 +173,32 @@ def is_back_matter(text: str) -> bool:
     """A glossary / index / answers heading in the first two OCR items (a heading,
     not "provide short answers to the following" inside an exercise)."""
     return bool(_BACK_MATTER.search(_norm(" | ".join(text.split(" | ")[:2]))))
+
+
+_CONTENTS_HEAD = re.compile(r"contents?\b", re.I)
+_TOC_HEAD = re.compile(r"page\s*\|?\s*no|pg\s*\.?\s*#|p\s*\.\s*no", re.I)
+_TOC_NUMBER = re.compile(r"^\s*(?:unit|chapter)?\s*[-#]?\s*\d{1,3}(?:\.\d{1,2})?\s*$", re.I)
+CONTENTS_SEARCH = 20  # the contents is within the first pages
+CONTENTS_MAX = 6
+
+
+def contents_pages(texts: dict[int, str]) -> list[int]:
+    """The table of contents: the first page headed "Contents" (or a "Page No."
+    table header), then following pages while they still look like a table
+    (several bare page / section numbers). Some books repeat no heading."""
+    def is_table(t: str) -> bool:
+        return sum(bool(_TOC_NUMBER.match(x)) for x in t.split(" | ")) >= 3
+
+    first = next((n for n in sorted(texts) if n <= CONTENTS_SEARCH and (
+        _CONTENTS_HEAD.match(texts[n].strip()) or _TOC_HEAD.search(" | ".join(texts[n].split(" | ")[:6])))), None)
+    if first is None:
+        return []
+    out = [first]
+    n = first + 1
+    while n in texts and len(out) < CONTENTS_MAX and (is_table(texts[n]) or _CONTENTS_HEAD.match(texts[n].strip())):
+        out.append(n)
+        n += 1
+    return out
 
 
 def plan(texts: dict[int, str]) -> ExercisePlan:
@@ -230,6 +257,7 @@ def plan(texts: dict[int, str]) -> ExercisePlan:
                         p.chapter_of[k] = p.chapter_of.get(s, chapter)
                 break
     p.pages.sort()
+    p.contents = contents_pages(texts)
     return p
 
 
@@ -250,4 +278,5 @@ def load_plan(src: Source) -> ExercisePlan | None:
     if not path.exists():
         return None
     d = json.loads(path.read_text(encoding="utf-8"))
-    return ExercisePlan(d["pages"], {int(k): v for k, v in d["chapter_of"].items()}, d["openers"], d["starts"])
+    return ExercisePlan(d["pages"], {int(k): v for k, v in d["chapter_of"].items()}, d["openers"], d["starts"],
+                        d.get("contents", []))

@@ -233,3 +233,85 @@ def test_handoff_export_and_validate(tmp_path, monkeypatch):
     problems = handoff.validate(s)
     assert len(problems) == 1 and "p0002" in problems[0]
     assert handoff.export(s) == 1, "pages with results are not exported again"
+
+
+# --- contents pages and the chapter list ---
+
+def test_contents_pages_with_and_without_heading():
+    with_heading = {
+        3: "CONTENTS | UNITNO. | UNIT NAME | PAGENO.",
+        4: "PREFACE | The century we have stepped in, is the century of Physics.",
+        5: "Unit-1 | Physical Quantities | Students Learning Outcomes",
+    }
+    assert locate.contents_pages(with_heading) == [3]
+    no_heading = {  # XI English: four pages, no "Contents" word
+        3: "Preface | It is a matter of great pleasure that the Sindh Textbook Board",
+        4: "No. | Description | Page | No. | UNIT-1DEMOCRATICCITIZENSHIP | 1.1 | Reading Comprehension: | 2 | 1.2",
+        5: "UNIT-4TECHNOLOGYSMART&TECH-SAVVY | 54 | 4.1 | Reading Comprehension: | 55 | 4.2",
+        6: "7.3 | OralCommunication: | Effective Presentation | 117 | 7.4 | 118",
+        7: "Section-B:Poetry | Poem | Title | P.No. | Introduction | 177 | 1 | The Character | 185 | 2",
+        8: "Unit | DEMOCRATICCITIZENSHIP | 1 | WhatwillIlearn? | 1.1Reading Comprehension",
+    }
+    assert locate.contents_pages(no_heading) == [4, 5, 6, 7]
+    assert locate.contents_pages({30: "CONTENTS | late in the book"}) == []
+
+
+def test_chapters_collect_and_fill(tmp_path, monkeypatch):
+    from qpg.sources import chapters
+
+    monkeypatch.setattr("qpg.sources.registry.DATA_DIR", tmp_path)
+    s = Source("book-XI-Chemistry", "book", "XI", subject="Chemistry", stbb_id=206)
+    s.extracted_dir.mkdir(parents=True)
+
+    def ch(n, title, page=0):
+        return {"number": n, "title": title, "part": "", "start_page": page, "topics": []}
+
+    (s.extracted_dir / "c0004.json").write_text(json.dumps(
+        {"is_contents": True, "chapters": [ch(1, "Stoichiometry", 1), ch(2, "Atomic  Structure", 28)]}))
+    (s.extracted_dir / "c0005.json").write_text(json.dumps(
+        {"is_contents": True, "chapters": [ch(2, "Atomic Structure", 28), ch(3, "Theories of Covalent Bonding")]}))
+    (s.extracted_dir / "c0006.json").write_text(json.dumps({"is_contents": False, "chapters": []}))
+
+    out = tmp_path / "chapters.yaml"
+    table = chapters.collect([s], out)
+    assert [c["title"] for c in table["XI"]["Chemistry"]] == [
+        "Stoichiometry", "Atomic Structure", "Theories of Covalent Bonding"]
+    assert chapters.load(out) == table
+
+    recs = [{"class": "XI", "subject": "Chemistry", "chapter": 2, "chapter_title": None},
+            {"class": "XI", "subject": "Chemistry", "chapter": 1, "chapter_title": "STOICHIOMETRY"}]
+    assert chapters.fill_titles(recs, table) == 1
+    assert recs[0]["chapter_title"] == "Atomic Structure" and recs[1]["chapter_title"] == "STOICHIOMETRY"
+
+
+def test_handoff_exports_contents_pages(tmp_path, monkeypatch):
+    import pypdfium2 as pdfium
+
+    from qpg.sources import handoff
+
+    monkeypatch.setattr("qpg.sources.registry.DATA_DIR", tmp_path)
+    monkeypatch.setattr(handoff, "HANDOFF_DIR", tmp_path / "handoff")
+    monkeypatch.setattr(locate, "DATA_DIR", tmp_path)
+    s = Source("book-XI-Chemistry", "book", "XI", subject="Chemistry", stbb_id=206)
+    s.pdf.parent.mkdir(parents=True)
+    doc = pdfium.PdfDocument.new()
+    for _ in range(6):
+        doc.new_page(595, 842)
+    doc.save(str(s.pdf))
+    doc.close()
+    plan = locate.ExercisePlan(pages=[5, 6], chapter_of={5: 1, 6: 1}, openers=[], starts=[5], contents=[2, 3])
+    path = locate.plan_path(s)
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps(plan.as_dict()))
+
+    assert handoff.export(s) == 4
+    folder = tmp_path / "handoff" / s.key
+    manifest = json.loads((folder / "manifest.json").read_text())
+    assert manifest["contents_pages"] == [2, 3] and (folder / "c0002.jpg").exists()
+    assert "is_contents" in (tmp_path / "handoff" / "INSTRUCTIONS.md").read_text(encoding="utf-8")
+
+    (s.extracted_dir / "c0002.json").write_text(json.dumps({"is_contents": True, "chapters": [{"number": 1}]}))
+    problems = handoff.validate(s)
+    assert len(problems) == 1 and "c0002" in problems[0] and "title" in problems[0]
+    (s.extracted_dir / "c0002.json").write_text(json.dumps({"is_contents": True, "chapters": []}))
+    assert handoff.export(s) == 3 and not (folder / "c0002.jpg").exists()

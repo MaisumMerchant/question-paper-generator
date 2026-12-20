@@ -82,12 +82,13 @@ uv run qpg sources locate book-             # books: find exercise pages with fr
 uv run qpg sources handoff past- book-      # page images + data/handoff/INSTRUCTIONS.md
 #   in Antigravity: "Follow backend/data/handoff/INSTRUCTIONS.md for past-XI pages 1-5"
 uv run qpg sources validate                 # check the JSON files it wrote
+uv run qpg sources chapters --list          # chapter list per class/subject -> config/chapters.yaml
 uv run qpg sources assemble --import        # build records, then import (cutoff + dedup)
 ```
 
-The tool writes one file per page to `data/extracted/<key>/pNNNN.json`, in the same schema the Claude extractor uses. Re-running `handoff` leaves out pages that already have a valid result.
+The tool writes one file per page to `data/extracted/<key>/pNNNN.json`, in the same schema the Claude extractor uses. Books also hand over their table of contents (`cNNNN.jpg` -> `cNNNN.json`); `chapters` merges those into [config/chapters.yaml](config/chapters.yaml), and `assemble` fills missing chapter titles from it. Re-running `handoff` leaves out pages that already have a valid result.
 
-**Exercise pages** (`locate`): the top third of every book page is OCR'd locally (RapidOCR, cached in `data/ocr/`). A run of exercise pages starts at an "EXERCISE" banner, an exercise sub-heading ("Short Questions", "Numerical Questions"…) or a numbered MCQ block, and ends at the next chapter opener, back matter (answer keys, appendix, glossary) or 3 pages after the last exercise signal. Counting chapter openers gives each page its chapter. On XI Chemistry this keeps 27 of 275 pages, one exercise per chapter.
+**Exercise pages** (`locate`): the top third of every book page is OCR'd locally (RapidOCR, cached in `data/ocr/`). A run of exercise pages starts at an "EXERCISE" banner, an exercise sub-heading ("Short Questions", "Numerical Questions"…) or a numbered MCQ block, and ends at the next chapter opener, back matter (answer keys, appendix, glossary) or 3 pages after the last exercise signal; the pages between a summary / concept map and the exercise are kept too. The chapter number comes from the running header ("Chapter 15", "Unit-15") or, failing that, from counting chapter openers. The OCR misreads headings ("ENERCISE"), so the rules are loose on purpose. Across the 25 books this keeps 1,568 of about 6,600 pages, roughly one exercise per chapter (Maths and English have many more).
 
 **With the Claude API:**
 

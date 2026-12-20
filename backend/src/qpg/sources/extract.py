@@ -81,6 +81,8 @@ For "exercise" pages, return every question in `items`, top to bottom:
 - continues_previous_page: true only for the first item when it is the rest of a question that began on
   the previous page.
 - Skip answers printed in the book.
+- needs_figure: also true when the question can only be answered with a reading passage, poem, table or
+  diagram that is not part of the question itself (e.g. "Read the passage and answer", "In the poem...").
 
 {MARKUP_RULES}"""
 
@@ -147,6 +149,47 @@ BOOK_SCHEMA = {
         },
     },
     "required": ["page_kind", "chapter_number", "chapter_title", "items"],
+    "additionalProperties": False,
+}
+
+
+CONTENTS_SYSTEM = """\
+You read the table of contents of a scanned Sindh Textbook Board textbook. A book's contents may span
+several pages; you get one page at a time.
+
+- is_contents: false if the page is not part of the table of contents (a preface, a chapter page);
+  then return no chapters.
+- chapters: every chapter / unit listed on this page, top to bottom, with its number as printed
+  (as an integer; 0 if the book does not number it), its title exactly as printed in normal title case
+  ("Theories of Covalent Bonding and Shapes of Molecules"), and the printed page number it starts on
+  (0 if not shown).
+- part: the book's grouping the chapter falls under when it has one, e.g. "Section A: Prose",
+  "Section B: Poetry"; else "".
+- topics: the sub-entries listed under the chapter on this page ("1.1 Reading Comprehension: Quaid on
+  11th August, 1947"), without page numbers; [] if none.
+- Do not list the preface, glossary, index, answer keys or appendices as chapters."""
+
+CONTENTS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "is_contents": {"type": "boolean"},
+        "chapters": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "number": {"type": "integer"},
+                    "title": {"type": "string"},
+                    "part": {"type": "string"},
+                    "start_page": {"type": "integer"},
+                    "topics": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["number", "title", "part", "start_page", "topics"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["is_contents", "chapters"],
     "additionalProperties": False,
 }
 

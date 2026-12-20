@@ -3,7 +3,9 @@
     data/handoff/INSTRUCTIONS.md          what to do, for every source
     data/handoff/<key>/manifest.json      which pages, with class / subject / chapter hints
     data/handoff/<key>/p0025.jpg          the page images
+    data/handoff/<key>/c0004.jpg          a book's table-of-contents pages
     data/extracted/<key>/p0025.json       <- the tool writes one result per page here
+    data/extracted/<key>/c0004.json       <- and one per contents page
 
 The result format is the same JSON schema the Claude extractor uses, so
 `qpg sources assemble` works the same whichever tool read the pages.
@@ -15,7 +17,8 @@ import json
 import shutil
 
 from . import pages as pagemod
-from .extract import BOOK_SCHEMA, BOOK_SYSTEM, PAST_PAPER_SCHEMA, PAST_PAPER_SYSTEM
+from .extract import (BOOK_SCHEMA, BOOK_SYSTEM, CONTENTS_SCHEMA, CONTENTS_SYSTEM, PAST_PAPER_SCHEMA,
+                      PAST_PAPER_SYSTEM)
 from .locate import load_plan
 from .registry import DATA_DIR, Source
 
@@ -27,6 +30,7 @@ def instructions() -> str:
 
 Each folder under `data/handoff/` is one source (a scanned book or past-paper compilation).
 Its `manifest.json` lists the pages to do; each page is an image `pNNNN.jpg` in the same folder.
+A book's manifest also lists `contents_pages`: its table of contents, as images `cNNNN.jpg`.
 
 For every page listed in a manifest:
 
@@ -38,6 +42,9 @@ For every page listed in a manifest:
 
 Do not edit anything outside `data/extracted/`. Work page by page; do not guess text you cannot read.
 Use the `hints` in the manifest (class, subject, chapter) only as context.
+
+For every page in `contents_pages`, look at `data/handoff/<key>/cNNNN.jpg` and write
+`data/extracted/<key>/cNNNN.json` matching the "contents" schema at the end.
 
 ---
 
@@ -61,6 +68,18 @@ Schema:
 
 ```json
 {json.dumps(BOOK_SCHEMA, indent=1)}
+```
+
+---
+
+## contents pages (cNNNN.jpg)
+
+{CONTENTS_SYSTEM}
+
+Schema:
+
+```json
+{json.dumps(CONTENTS_SCHEMA, indent=1)}
 ```
 """
 
@@ -93,19 +112,37 @@ def export(src: Source, force: bool = False) -> int:
         if n in chapters:
             hint["chapter_number_hint"] = chapters[n]
         todo.append(hint)
+    contents = _export_contents(src, folder, force)
     manifest = {"key": src.key, "kind": src.kind, "class": src.klass, "subject": src.subject,
-                "output_dir": f"data/extracted/{src.key}", "pages": todo}
+                "output_dir": f"data/extracted/{src.key}", "pages": todo, "contents_pages": contents}
     (folder / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     src.extracted_dir.mkdir(parents=True, exist_ok=True)
     (HANDOFF_DIR / "INSTRUCTIONS.md").write_text(instructions(), encoding="utf-8")
-    return len(todo)
+    return len(todo) + len(contents)
+
+
+def _export_contents(src: Source, folder, force: bool) -> list[int]:
+    plan = load_plan(src) if src.kind == "book" else None
+    numbers = plan.contents if plan else []
+    todo = []
+    for n, image in zip(numbers, pagemod.render(src.pdf, src.pages_dir, numbers)):
+        target = folder / f"c{n:04d}.jpg"
+        if not force and not _problems(src, src.extracted_dir / f"c{n:04d}.json"):
+            target.unlink(missing_ok=True)
+            continue
+        shutil.copy2(image, target)
+        todo.append(n)
+    return todo
 
 
 def _problems(src: Source, path) -> list[str]:
     """What is wrong with one result file ([] = fine). A missing file is a problem."""
     if not path.exists():
         return [f"{path.name}: missing"]
-    schema = PAST_PAPER_SCHEMA if src.kind == "past_paper" else BOOK_SCHEMA
+    if path.name.startswith("c"):
+        schema, list_key = CONTENTS_SCHEMA, "chapters"
+    else:
+        schema, list_key = (PAST_PAPER_SCHEMA if src.kind == "past_paper" else BOOK_SCHEMA), "items"
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
@@ -115,9 +152,9 @@ def _problems(src: Source, path) -> list[str]:
     missing = [k for k in schema["required"] if k not in data]
     if missing:
         return [f"{path.name}: missing {missing}"]
-    item_req = schema["properties"]["items"]["items"]["required"]
+    item_req = schema["properties"][list_key]["items"]["required"]
     out = []
-    for i, item in enumerate(data.get("items", [])):
+    for i, item in enumerate(data.get(list_key, [])):
         gone = [k for k in item_req if k not in item]
         if gone:
             out.append(f"{path.name} item {i}: missing {gone}")
@@ -126,4 +163,5 @@ def _problems(src: Source, path) -> list[str]:
 
 def validate(src: Source) -> list[str]:
     """Check every result file the outside tool has written so far."""
-    return [p for path in sorted(src.extracted_dir.glob("p*.json")) for p in _problems(src, path)]
+    paths = sorted(src.extracted_dir.glob("p*.json")) + sorted(src.extracted_dir.glob("c*.json"))
+    return [p for path in paths for p in _problems(src, path)]
