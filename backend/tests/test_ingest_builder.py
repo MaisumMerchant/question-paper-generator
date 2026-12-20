@@ -3,6 +3,7 @@ from collections import Counter
 from qpg.builder import Blueprint, build, swap
 from qpg.ingest import import_records
 from qpg.models import Question
+from qpg.papers import edit_question
 
 from .conftest import bank, blueprint
 
@@ -20,6 +21,16 @@ def test_exact_duplicate_merges_years(db, policy):
     assert rep.added == 1 and rep.merged == 1
     row = db.query(Question).one()
     assert row.years_appeared == [2023, 2025]
+
+
+def test_reimport_of_original_text_merges_into_edited_row(db, policy):
+    stem = "Define electirc curent and state its SI unit."
+    import_records(db, [q(stem=stem, years_appeared=[2023])], policy)
+    edit_question(db, db.query(Question).one(), "admin", stem="Define electric current and state its SI unit.")
+    rep = import_records(db, [q(stem=stem, years_appeared=[2025])], policy)
+    assert rep.errors == [] and rep.merged == 1 and rep.added == 0
+    row = db.query(Question).one()
+    assert row.stem.startswith("Define electric current") and row.years_appeared == [2023, 2025]
 
 
 def test_cutoff_quarantines_old_book(db, policy):

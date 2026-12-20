@@ -87,7 +87,7 @@ Admin routes need the `X-Admin-Key` header, or the dashboard's cookie.
 | POST | `/questions/import` | list of question records → import report |
 | GET | `/questions` | filter by `klass`, `subject`, `chapter`, `status`; `limit`, `offset` → `{total, items}` |
 | GET | `/questions/stats` | counts per class / subject / type / status |
-| GET | `/catalog` | class → subject → chapters with approved counts per type |
+| GET | `/catalog` | class → subject → language and chapters with approved counts per type (a subject in two languages is listed as e.g. "PST (Urdu)") |
 | PATCH | `/questions/{id}` | fix `stem` / `options`, set `status` (approved, flagged, rejected) |
 | POST | `/questions/{id}/image` | attach a figure (multipart `file`) |
 | GET, POST | `/papers` | list; `{blueprint, seed?}` → build + render |
@@ -133,7 +133,7 @@ Results go to `data/extracted/<key>/pNNNN.json` (and `cNNNN.json` for a book's c
 
 **Assembly** (`assemble`):
 
-- **Past papers**: every table row becomes one question per sub-question or "OR" alternative, with its year. Rows without a year are the compilations' "important questions from new book" blocks; they are kept as new-syllabus questions. Urdu / Sindhi subjects (Urdu, Islamiat, Sindhi, Urdu-medium PST) get their language from the header script. Subject (running header), chapter and section headings carry forward across pages, and a row cut off at a page break is stitched back together. Only rows from `min_year` (2022) onward are kept.
+- **Past papers**: every table row becomes one question per sub-question or "OR" alternative, with its year. Rows without a year are the compilations' "important questions from new book" blocks; they are kept as new-syllabus questions. Urdu / Sindhi subjects (Urdu, Islamiat, Sindhi, Urdu-medium PST) get their language from the header script, and are put on a book lesson by `place.py` (lesson title in the question, or a close match to its exercise), else on chapter 0, "General (not from a lesson)". Subject (running header), chapter and section headings carry forward across pages, and a row cut off at a page break is stitched back together. Only rows from `min_year` (2022) onward are kept.
 - **Books**: only the end-of-chapter exercises. MCQs go to section A, short and numerical questions to B, long questions to C. They count as new-syllabus and skip the year cutoff.
 - Questions that depend on a figure, passage or table are imported as `flagged` and stay out of papers until reviewed.
 - Marks are placeholders (A 1, B 4, C 10); blueprints set the printed marks.

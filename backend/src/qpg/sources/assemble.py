@@ -170,7 +170,10 @@ def past_paper(src: Source, total_pages: int, min_year: int) -> AssembleReport:
             if not subject:
                 rep.skipped["no subject"] += len(questions)
                 continue
-            if not chapter:
+            # Urdu / Sindhi sections are listed by question type, not lesson: their
+            # questions keep chapter None here and are put on a lesson by place.py.
+            to_place = language != "en"
+            if not chapter and not to_place:
                 rep.skipped["no chapter"] += len(questions)
                 continue
             if not year:  # "important questions from new book": short unless MCQ
@@ -180,12 +183,13 @@ def past_paper(src: Source, total_pages: int, min_year: int) -> AssembleReport:
                     rep.records.append(last)
                 last_year = 0
                 continue
-            if not section:
+            if not section and not to_place:
                 rep.skipped["no section"] += len(questions)
                 continue
             last_year = year
             for q in questions:
-                last = _record(src, subject, chapter, title, section, q, page, [year], book=False,
+                sec = section or ("A" if any(o.strip() for o in q.get("options", [])) else "B")
+                last = _record(src, subject, chapter, title, sec, q, page, [year], book=False,
                                language=language)
                 pending.append((last, year))
 
@@ -205,12 +209,18 @@ def book(src: Source, total_pages: int, chapter_hints: dict[int, int] | None = N
     last: dict | None = None
     prev_page = 0
     wanted = set(chapter_hints) if chapter_hints else None
+    # Urdu / Sindhi books: questions on a lesson are what the subject examines, so
+    # "needs the passage" does not hold them back from papers.
+    language_book = src.language != "en"
     for page, data in _pages(src, total_pages, rep, wanted):
         if page != prev_page + 1:
             last = None  # never stitch across pages that were not transcribed
         prev_page = page
         hinted = (chapter_hints or {}).get(page)
-        if data.get("chapter_number"):
+        if language_book and hinted:  # lesson ranges from the contents beat per-part printed numbers
+            if hinted != chapter:
+                chapter, title, last = hinted, None, None
+        elif data.get("chapter_number"):
             chapter, title = data["chapter_number"], data.get("chapter_title") or None
             last = None
         elif hinted and hinted != chapter:
@@ -221,7 +231,7 @@ def book(src: Source, total_pages: int, chapter_hints: dict[int, int] | None = N
         for item in data.get("items", []):
             if item.get("continues_previous_page") and last is not None:
                 _append(last, item["stem"])
-                last["needs_review"] = last["needs_review"] or item.get("needs_figure", False)
+                last["needs_review"] = last["needs_review"] or (item.get("needs_figure", False) and not language_book)
                 if item.get("options") and not last.get("options"):
                     last["options"], last["type"] = item["options"], "mcq"
                 continue
@@ -231,5 +241,7 @@ def book(src: Source, total_pages: int, chapter_hints: dict[int, int] | None = N
             section = SECTION_FOR_BOOK_TYPE[item["type"]]
             last = _record(src, src.subject or "", chapter, title, section, item, page, [], book=True,
                            language=src.language)
+            if language_book:
+                last["needs_review"] = False
             rep.records.append(last)
     return rep

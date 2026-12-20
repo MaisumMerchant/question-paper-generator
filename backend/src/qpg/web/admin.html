@@ -83,6 +83,7 @@
 <script>
 let catalog = {};
 const CLASSES = ["IX", "X", "XI", "XII"];
+const entry = (klass, label) => catalog[klass]?.[label];
 const fill = (sel, vals, keep) => { const old = keep ? sel.value : ""; sel.innerHTML = vals.map(v => `<option>${esc(v)}</option>`).join(""); if (vals.includes(old)) sel.value = old; };
 
 async function start() {
@@ -118,7 +119,7 @@ function onClass() {
   onSubject();
 }
 function onSubject() {
-  const chs = catalog[$("#b-class").value]?.[$("#b-subject").value] || [];
+  const chs = entry($("#b-class").value, $("#b-subject").value)?.chapters || [];
   $("#b-chapters").innerHTML = chs.map(c => `<label><input type="checkbox" value="${c.number}">
     ${c.number}. ${esc(c.title || "")} <span class="muted">${c.mcq} / ${c.short} / ${c.long}</span></label>`).join("");
 }
@@ -136,9 +137,11 @@ $("#b-go").onclick = async () => {
     sec("B", "SECTION 'B' (Short Questions)", "short", $("#b-b").value, $("#b-bi").value),
     sec("C", "SECTION 'C' (Detailed Questions)", "long", $("#b-c").value, $("#b-ci").value),
   ].filter(s => s.count > 0);
+  const picked = entry($("#b-class").value, $("#b-subject").value);
   const blueprint = {
+    language: picked.language,
     header: { institute: "LIFE EDUCATION CENTRE", module: $("#b-module").value || null, class: $("#b-class").value,
-              subject: $("#b-subject").value, total_marks: +$("#b-marks").value || null, time: $("#b-time").value || null },
+              subject: picked.subject, total_marks: +$("#b-marks").value || null, time: $("#b-time").value || null },
     target_pages: +$("#b-pages").value || 2, sections,
   };
   busy(true, "Building the paper…");
@@ -217,7 +220,8 @@ async function loadFlagged(reset) {
   if (reset) { fOffset = 0; $("#f-list").innerHTML = ""; }
   const qs = new URLSearchParams({ status: "flagged", limit: 50, offset: fOffset });
   if ($("#f-class").value) qs.set("klass", $("#f-class").value);
-  if ($("#f-subject").value) qs.set("subject", $("#f-subject").value);
+  const picked = entry($("#f-class").value, $("#f-subject").value);
+  if (picked) { qs.set("subject", picked.subject); qs.set("language", picked.language); }
   const res = await api("/questions?" + qs);
   fOffset += res.items.length;
   if (reset) $("#f-list").insertAdjacentHTML("beforeend", `<p class="muted">${res.total} flagged</p>`);

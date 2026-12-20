@@ -51,8 +51,9 @@ page_kind:
   answer keys, glossary, contents). Return no items for "other" pages.
 chapter_number / chapter_title: fill them when the page shows a chapter heading, else 0 / "".
 Urdu and Sindhi language books (and Islamiyat in Urdu): each lesson (سبق) or poem is a chapter, numbered as
-the book's contents number it; its exercise is the questions and activities after the text (headed e.g.
-مشق، سوالات، مشقي سوال، سرگرمیاں). The lesson's own prose, poem or Quran text is "other", not a question.
+the book's contents number it; its exercise is the questions after the text (headed e.g. مشق، سوالات،
+مشقي سوال). The lesson's own prose, poem or Quran text is "other", not a question. Leave out classroom
+activities (سرگرمی / سرگرمیاں / سرگرمي): tasks done in class, in groups, on a chart, from the library or online.
 
 For "exercise" pages, return every question in `items`, top to bottom:
 - type "mcq" for multiple-choice questions (with their options), "short" for short-answer questions,

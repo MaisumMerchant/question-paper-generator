@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .dedup import Candidate, Corpus, Deduplicator, Fingerprint
+from .dedup import Candidate, Corpus, Deduplicator, Fingerprint, Match
 from .editions import EditionPolicy, default_policy
 from .models import Cluster, Question
 from .normalize import direction, full_text
@@ -92,6 +92,8 @@ class Importer:
         self.dedup = dedup or Deduplicator()
         self._pools: dict[tuple, tuple[list[Candidate], Corpus]] = {}
         self._rows: dict[str, Question] = {}
+        # Edited rows keep their original hashes: a re-import of the old text merges into them.
+        self._edited: dict[tuple, Candidate] = {}
 
     def _pool(self, q: QuestionIn) -> tuple[list[Candidate], Corpus]:
         """Existing questions a new one could duplicate: same class, subject, language, type."""
@@ -109,8 +111,11 @@ class Importer:
             for r in rows:
                 self._rows[r.id] = r
                 fp = Fingerprint.of(full_text(r.stem, r.options, r.parts), r.language)
-                pool.append(Candidate(r.id, r.cluster_id, fp))
+                cand = Candidate(r.id, r.cluster_id, fp)
+                pool.append(cand)
                 corpus.add(fp)
+                if r.exact_hash != fp.exact_hash:
+                    self._edited[(*key, r.exact_hash)] = cand
             self._pools[key] = (pool, corpus)
         return self._pools[key]
 
@@ -123,7 +128,8 @@ class Importer:
         parts = [p.model_dump() for p in q.parts] if q.parts else None
         fp = Fingerprint.of(full_text(q.stem, q.options, parts), q.language)
         pool, corpus = self._pool(q)
-        match = self.dedup.classify(fp, pool, corpus)
+        edited = self._edited.get((q.klass, q.subject, q.language, q.type, fp.exact_hash))
+        match = Match("exact", 1.0, edited) if edited else self.dedup.classify(fp, pool, corpus)
         report.kinds[match.kind] += 1
 
         if not match.stores_new_row:
@@ -205,5 +211,6 @@ def import_records(db: Session, records: list[dict], policy: EditionPolicy | Non
             report.errors.append(f"record {i}: {e}")
             importer._pools.clear()  # rolled-back rows may be cached
             importer._rows.clear()
+            importer._edited.clear()
     db.commit()
     return report

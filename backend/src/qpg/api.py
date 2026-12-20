@@ -10,6 +10,7 @@ later the WhatsApp bot) calls these same routes.
 from __future__ import annotations
 
 import hmac
+from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Literal
@@ -350,6 +351,7 @@ def list_questions(
     klass: str | None = None,
     subject: str | None = None,
     chapter: int | None = None,
+    language: str | None = None,
     status: str | None = "approved",
     limit: int = 200,
     offset: int = 0,
@@ -362,6 +364,8 @@ def list_questions(
         stmt = stmt.where(Question.subject == subject)
     if chapter is not None:
         stmt = stmt.where(Question.chapter == chapter)
+    if language:
+        stmt = stmt.where(Question.language == language)
     if status:
         stmt = stmt.where(Question.status == status)
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
@@ -380,24 +384,33 @@ def question_stats(db: Session = Depends(get_db)) -> list[dict]:
     return [{"class": k, "subject": s, "type": t, "status": st, "count": n} for k, s, t, st, n in rows]
 
 
+LANGUAGE_NAMES = {"en": "English", "ur": "Urdu", "sd": "Sindhi", "ar": "Arabic"}
+
+
 @admin.get("/catalog")
 def catalog(db: Session = Depends(get_db)) -> dict:
-    """What a paper can be built from: class -> subject -> chapters, with
-    approved question counts per type."""
+    """What a paper can be built from: class -> subject -> language and chapters, with
+    approved question counts per type. A subject taught in two languages (PST in
+    English and in Urdu) gets one entry per language, labelled with the language."""
     rows = db.execute(
-        select(Question.klass, Question.subject, Question.chapter, func.max(Question.chapter_title),
-               Question.qtype, func.count())
+        select(Question.klass, Question.subject, Question.language, Question.chapter,
+               func.max(Question.chapter_title), Question.qtype, func.count())
         .where(Question.status == "approved")
-        .group_by(Question.klass, Question.subject, Question.chapter, Question.qtype)
+        .group_by(Question.klass, Question.subject, Question.language, Question.chapter, Question.qtype)
     ).all()
-    out: dict = {}
-    for k, s, ch, title, t, n in rows:
-        chapters = out.setdefault(k, {}).setdefault(s, {})
+    found: dict = {}
+    for k, s, lang, ch, title, t, n in rows:
+        chapters = found.setdefault((k, s, lang), {})
         c = chapters.setdefault(ch, {"number": ch, "title": title, "mcq": 0, "short": 0, "long": 0})
         c["title"] = c["title"] or title
         c[t] = n
-    return {k: {s: sorted(chs.values(), key=lambda c: c["number"]) for s, chs in subs.items()}
-            for k, subs in out.items()}
+    languages = Counter((k, s) for k, s, _ in found)
+    out: dict = {}
+    for (k, s, lang), chs in found.items():
+        label = s if languages[(k, s)] == 1 else f"{s} ({LANGUAGE_NAMES.get(lang, lang)})"
+        out.setdefault(k, {})[label] = {"subject": s, "language": lang,
+                                        "chapters": sorted(chs.values(), key=lambda c: c["number"])}
+    return out
 
 
 @admin.patch("/questions/{question_id}")

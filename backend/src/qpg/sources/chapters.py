@@ -131,6 +131,9 @@ def reconcile(records: list[dict], table: dict) -> Counter:
         chs = table.get(r["class"], {}).get(r["subject"])
         if not chs:
             continue
+        if r.get("chapter") == 0:  # "General" (place.py): essays, letters, grammar
+            out["general"] += 1
+            continue
         title = r.get("chapter_title") or ""
         own = next((c for c in chs if c["number"] == r.get("chapter")), None)
         if own and (not title or _same(title, own["title"]) or not _letters(title)):

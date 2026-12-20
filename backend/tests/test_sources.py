@@ -472,3 +472,23 @@ def test_fill_round_reaches_missed_exercises(tmp_path, monkeypatch):
     filled = locate.fill_round(s, plan, lessons, samples, 30)                         # lesson 4: not back yet
     assert set(filled.pages) - set(plan.pages) == {17, 20, 21, 22}
     assert filled.chapter_of[17] == 2 and filled.chapter_of[20] == 3
+
+
+def test_place_language_questions_on_lessons(tmp_path, monkeypatch):
+    from qpg.sources import place
+    from qpg.sources.registry import Registry
+
+    monkeypatch.setattr(place, "DATA_DIR", tmp_path)
+    book = Source("book-XII-Urdu", "book", "XII", subject="Urdu", language="ur")
+    (tmp_path / "records").mkdir()
+    (tmp_path / "records" / "book-XII-Urdu.json").write_text(json.dumps([
+        {"chapter": 2, "stem": "شہزادہ مہران میں کون کون سی خوبیاں تھیں اور وہ کیوں مشہور تھا؟"}]), encoding="utf-8")
+    table = {"XII": {"Urdu": [{"number": 1, "title": "قحط الرجال"}, {"number": 2, "title": "آبِ حیات"},
+                              {"number": 3, "title": "غزل"}]}}
+    rec = lambda stem: {"class": "XII", "subject": "Urdu", "language": "ur", "chapter": None, "stem": stem}
+    named, similar, general = (rec("(قحط الرجال) مردم شناسی کا کیا مطلب ہے؟"),
+                               rec("شہزادہ مہران میں کون کون سی خوبیاں تھیں؟"),
+                               rec("اپنے دوست کے نام ایک خط لکھیے۔"))
+    out = place.place([named, similar, general], Registry(2022, {book.key: book}), table)
+    assert (named["chapter"], similar["chapter"], general["chapter"]) == (1, 2, 0)
+    assert out == {"placed": 2, "general": 1} and general["chapter_title"] == place.GENERAL_TITLE

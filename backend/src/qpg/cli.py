@@ -90,7 +90,7 @@ def cmd_src_status(args: argparse.Namespace) -> int:
 
 def cmd_src_assemble(args: argparse.Namespace) -> int:
     from .ingest import import_records
-    from .sources import assemble, chapters, locate, pages, registry
+    from .sources import assemble, chapters, locate, pages, place, registry
 
     reg, srcs = _sources(args)
     table = chapters.load()
@@ -103,6 +103,9 @@ def cmd_src_assemble(args: argparse.Namespace) -> int:
         total = pages.page_count(s.pdf)
         if s.kind == "past_paper":
             rep = assemble.past_paper(s, total, reg.min_year)
+            placed = place.place(rep.records, reg, table)
+            if placed:
+                print(f"  language subjects: {placed['placed']} put on a book lesson, {placed['general']} general")
         else:
             plan = locate.load_plan(s)
             rep = assemble.book(s, total, plan.chapter_of if plan else None)

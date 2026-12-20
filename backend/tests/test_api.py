@@ -35,6 +35,23 @@ def test_admin_needs_key(client):
     assert client.get("/papers").status_code == 200
 
 
+def test_catalog_splits_a_subject_taught_in_two_languages(client):
+    rec = {"class": "X", "subject": "PST", "chapter": 1, "section": "B", "type": "short", "marks": 4,
+           "years_appeared": [2024]}
+    client.post("/questions/import", json=[
+        {**rec, "stem": "Describe the Lahore Resolution."},
+        {**rec, "language": "ur", "stem": "قرارداد لاہور بیان کریں۔"},
+        {**rec, "subject": "Urdu", "language": "ur", "chapter": 0, "chapter_title": "General (not from a lesson)",
+         "stem": "مضمون لکھیے: میرا پسندیدہ مشغلہ"},
+    ])
+    x = client.get("/catalog").json()["X"]
+    assert {k: (v["subject"], v["language"]) for k, v in x.items()} == {
+        "PST (English)": ("PST", "en"), "PST (Urdu)": ("PST", "ur"), "Urdu": ("Urdu", "ur")}
+    assert x["Urdu"]["chapters"][0]["title"].startswith("General")
+    ur = client.get("/questions", params={"klass": "X", "subject": "PST", "language": "ur"}).json()
+    assert ur["total"] == 1
+
+
 def test_full_flow(client):
     rep = client.post("/questions/import", json=bank()).json()
     assert rep["added"] == 62 and not rep["errors"]

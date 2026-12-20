@@ -43,21 +43,26 @@ This PC, through a Cloudflare quick tunnel: `uv run qpg serve --tunnel`. It's fr
 
 Later, if needed: a named tunnel with a fixed address, or hosting on Render with Supabase.
 
-## Urdu, Islamiat, Sindhi (in progress)
+## Urdu, Islamiat, Sindhi (in the bank)
 
 - **Books downloaded from STBB:**
   - Urdu Lazmi IX–X, Islamiyat IX–X (Urdu), Sindhi Lazmi IX–X, Asaan Sindhi IX–X;
   - Gulzar-e-Urdu XI and XII, Sindhi Lazmi XI–XII.
   - STBB has no Urdu-medium Islamiyat XI–XII.
-- **How they're read:** our page finder reads only English, so they go in two rounds instead of whole books.
+- **How they were read:** our page finder reads only English, so they went in rounds instead of whole books.
   1. Index round (`urdu-index`, 3 packs, 105 pages): contents pages, plus 3 pages per book whose printed page number is read.
   2. Exercise round (`urdu-exercises`, 12 packs, 474 pages): the last two printed pages of each lesson, tagged with the lesson number. The index round found 255 lessons; printed pages are mapped to PDF pages through the page numbers read (IX Urdu has two printed pages per PDF page).
-- **After they come back:**
-  0. Fill-in round (`urdu-fill`, 3 packs, 117 pages): lessons that gave no question get their remaining pages; lessons whose exercise began a page earlier get that page; IX Urdu (two printed pages per sheet) gets the neighbouring sheets.
-  1. ~~Build the lesson lists from the contents pages.~~ Done: config/chapters.yaml.
-  2. Assemble the book exercises.
-  3. Match the 2022+ past-paper questions (about 760) to lessons.
-  4. Lay out couplet and verse questions in the Urdu template.
+  3. Fill-in round (`urdu-fill`, 3 packs, 117 pages): lessons that gave no question get their remaining pages; lessons whose exercise began a page earlier get that page.
+  - Lessons still without questions are poems, ghazals and a glossary that have no exercise.
+- **Done:**
+  - Lesson lists in config/chapters.yaml; 2,139 book questions assembled by lesson.
+  - 2022+ past-paper questions in Urdu, Islamiat and Sindhi are put on a lesson when the lesson's title appears in them or they closely match its exercise; the rest (essays, letters, grammar, XI Islamiat, which has no book) go under chapter 0, "General (not from a lesson)".
+  - 110 classroom activities (charts, class debates, recitation contests) were rejected; the book prompt now leaves them out.
+  - The dashboard lists a subject taught in two languages once per language, e.g. "PST (English)" and "PST (Urdu)".
+  - A trial XI Urdu paper builds right-to-left and fits two pages.
+- **Next:**
+  - Urdu header and labels on Urdu papers (کل نمبر، وقت، سوال) in place of the English ones.
+  - Lay out couplet and verse questions in the Urdu template.
 
 ## Phase 3: WhatsApp bot (later)
 
