@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Papers · LIFE EDUCATION CENTRE</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div id="busy"></div>
+<main>
+  <div id="login" class="card hidden">
+    <h1>Admin key</h1>
+    <p class="muted">Run <code>uv run qpg serve</code>; it prints the admin address with the key.</p>
+    <input id="key" type="password" placeholder="admin key">
+    <div class="row" style="margin-top:8px"><button class="primary" id="key-go">Open</button></div>
+  </div>
+
+  <div id="app" class="hidden">
+    <div class="tabs">
+      <button data-tab="build" class="on">Build</button>
+      <button data-tab="papers">Papers</button>
+      <button data-tab="flagged">Flagged</button>
+    </div>
+
+    <section id="tab-build">
+      <div class="card">
+        <div class="grid">
+          <div><label>Class</label><select id="b-class"></select></div>
+          <div><label>Subject</label><select id="b-subject"></select></div>
+          <div><label>Module</label><input id="b-module" value="1"></div>
+          <div><label>Total marks</label><input id="b-marks" type="number" value="50"></div>
+          <div><label>Time</label><input id="b-time" value="2 hours"></div>
+          <div><label>Pages</label><input id="b-pages" type="number" min="1" max="6" value="2"></div>
+        </div>
+        <label>Chapters <span class="muted">(approved MCQ / short / long in the bank)</span></label>
+        <div class="row"><button id="b-all">All</button><button id="b-none">None</button></div>
+        <div id="b-chapters" class="chapters"></div>
+      </div>
+      <div class="card">
+        <div class="grid">
+          <div><label>MCQs</label><input id="b-a" type="number" min="0" value="12"></div>
+          <div><label>Short questions</label><input id="b-b" type="number" min="0" value="8"></div>
+          <div><label>Long questions</label><input id="b-c" type="number" min="0" value="3"></div>
+        </div>
+        <label>Section A instruction</label><input id="b-ai" value="Choose the correct answer.">
+        <label>Section B instruction</label><input id="b-bi" value="Attempt any 5 questions. Each question carries 4 marks.">
+        <label>Section C instruction</label><input id="b-ci" value="Attempt any 2 questions.">
+        <div class="row" style="margin-top:12px"><button class="primary" id="b-go">Build paper</button></div>
+        <div id="b-warn"></div>
+      </div>
+    </section>
+
+    <section id="tab-papers" class="hidden">
+      <div id="papers-list"></div>
+      <div id="paper-detail" class="hidden">
+        <button id="back">← All papers</button>
+        <div class="card">
+          <h2 style="margin-top:0">Review links</h2>
+          <div class="row"><input id="teacher" placeholder="Teacher's name" style="flex:1"><button class="primary" id="mklink">Create link</button></div>
+          <div id="links"></div>
+        </div>
+        <div id="paper-view"></div>
+      </div>
+    </section>
+
+    <section id="tab-flagged" class="hidden">
+      <div class="card">
+        <div class="grid">
+          <div><label>Class</label><select id="f-class"><option value="">All</option></select></div>
+          <div><label>Subject</label><select id="f-subject"><option value="">All</option></select></div>
+        </div>
+        <p class="muted">Flagged questions are left out of papers until approved: usually they need a figure, a reading
+          passage, or a chapter check.</p>
+      </div>
+      <div id="f-list"></div>
+      <div class="row"><button id="f-more" class="hidden">Show more</button></div>
+    </section>
+  </div>
+</main>
+<script src="/static/paper.js"></script>
+<script>
+let catalog = {};
+const CLASSES = ["IX", "X", "XI", "XII"];
+const fill = (sel, vals, keep) => { const old = keep ? sel.value : ""; sel.innerHTML = vals.map(v => `<option>${esc(v)}</option>`).join(""); if (vals.includes(old)) sel.value = old; };
+
+async function start() {
+  try { catalog = await api("/catalog"); }
+  catch (e) { if (e.status === 401) { $("#login").classList.remove("hidden"); return; } throw e; }
+  $("#app").classList.remove("hidden");
+  const classes = CLASSES.filter(c => catalog[c]);
+  fill($("#b-class"), classes);
+  $("#f-class").innerHTML = `<option value="">All</option>` + classes.map(c => `<option>${c}</option>`).join("");
+  onClass();
+  route();
+}
+
+$("#key-go").onclick = () => { location.href = "/admin?key=" + encodeURIComponent($("#key").value.trim()); };
+
+// ---- tabs (the hash keeps the place on reload: #papers/<id>) ----
+function show(tab) {
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  ["build", "papers", "flagged"].forEach(t => $("#tab-" + t).classList.toggle("hidden", t !== tab));
+}
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { location.hash = b.dataset.tab; });
+window.onhashchange = route;
+function route() {
+  const [tab, id] = (location.hash.slice(1) || "build").split("/");
+  show(tab);
+  if (tab === "papers") id ? openPaper(id) : listPapers();
+  if (tab === "flagged") loadFlagged(true);
+}
+
+// ---- build ----
+function onClass() {
+  fill($("#b-subject"), Object.keys(catalog[$("#b-class").value] || {}).sort(), true);
+  onSubject();
+}
+function onSubject() {
+  const chs = catalog[$("#b-class").value]?.[$("#b-subject").value] || [];
+  $("#b-chapters").innerHTML = chs.map(c => `<label><input type="checkbox" value="${c.number}">
+    ${c.number}. ${esc(c.title || "")} <span class="muted">${c.mcq} / ${c.short} / ${c.long}</span></label>`).join("");
+}
+$("#b-class").onchange = onClass;
+$("#b-subject").onchange = onSubject;
+$("#b-all").onclick = () => document.querySelectorAll("#b-chapters input").forEach(i => i.checked = true);
+$("#b-none").onclick = () => document.querySelectorAll("#b-chapters input").forEach(i => i.checked = false);
+
+$("#b-go").onclick = async () => {
+  const chapters = [...document.querySelectorAll("#b-chapters input:checked")].map(i => +i.value);
+  if (!chapters.length) return alert("Tick at least one chapter.");
+  const sec = (code, title, type, count, instruction) => ({ code, title, type, count: +count, instruction, chapters });
+  const sections = [
+    sec("A", "SECTION 'A' (MCQs)", "mcq", $("#b-a").value, $("#b-ai").value),
+    sec("B", "SECTION 'B' (Short Questions)", "short", $("#b-b").value, $("#b-bi").value),
+    sec("C", "SECTION 'C' (Detailed Questions)", "long", $("#b-c").value, $("#b-ci").value),
+  ].filter(s => s.count > 0);
+  const blueprint = {
+    header: { institute: "LIFE EDUCATION CENTRE", module: $("#b-module").value || null, class: $("#b-class").value,
+              subject: $("#b-subject").value, total_marks: +$("#b-marks").value || null, time: $("#b-time").value || null },
+    target_pages: +$("#b-pages").value || 2, sections,
+  };
+  busy(true, "Building the paper…");
+  try {
+    const p = await postJSON("/papers", { blueprint });
+    sessionStorage.setItem("warn:" + p.id, JSON.stringify(p.warnings));
+    location.hash = "papers/" + p.id;
+  } catch (e) { alert(e.message); } finally { busy(false); }
+};
+
+// ---- papers ----
+async function listPapers() {
+  $("#paper-detail").classList.add("hidden");
+  const el = $("#papers-list");
+  el.classList.remove("hidden");
+  const rows = await api("/papers");
+  el.innerHTML = rows.length ? `<table><tr><th>Paper</th><th>Status</th><th>Versions</th><th>Made</th></tr>${rows.map(p => `
+    <tr class="click" data-id="${p.id}"><td>${esc(p.class)} ${esc(p.subject)}${p.module != null ? " · M" + esc(p.module) : ""}
+      ${p.overflow ? '<span class="chip bad">too long</span>' : ""}</td>
+      <td><span class="chip ${p.status === "approved" ? "ok" : "warn"}">${p.status}</span></td>
+      <td>${p.versions}</td><td class="muted">${new Date(p.created_at).toLocaleString()}</td></tr>`).join("")}</table>`
+    : `<p class="muted">No papers yet. Build one first.</p>`;
+  el.querySelectorAll("tr[data-id]").forEach(r => r.onclick = () => { location.hash = "papers/" + r.dataset.id; });
+}
+
+let currentPaper = null;
+async function openPaper(id) {
+  currentPaper = id;
+  $("#papers-list").classList.add("hidden");
+  $("#paper-detail").classList.remove("hidden");
+  const view = new PaperView($("#paper-view"), `/papers/${id}`);
+  await view.load();
+  const warn = JSON.parse(sessionStorage.getItem("warn:" + id) || "[]");
+  if (warn.length) $("#paper-view").insertAdjacentHTML("afterbegin", `<div class="banner warn">${warn.map(esc).join("<br>")}</div>`);
+  loadLinks();
+}
+$("#back").onclick = () => { location.hash = "papers"; };
+
+async function loadLinks() {
+  const ls = await api(`/papers/${currentPaper}/links`);
+  $("#links").innerHTML = ls.map(l => `<div class="cand"><div class="row spread"><b>${esc(l.teacher)}</b>
+      ${l.revoked ? '<span class="chip bad">revoked</span>' : ""}</div>
+    <div class="muted" style="word-break:break-all">${esc(l.url)}</div>
+    ${l.revoked ? "" : `<div class="row" style="margin-top:6px">
+      <a class="btn primary" href="${esc(l.whatsapp)}" target="_blank" rel="noopener">Send on WhatsApp</a>
+      <button data-copy="${esc(l.url)}">Copy link</button>
+      <button class="danger" data-revoke="${l.id}">Revoke</button></div>`}</div>`).join("");
+  $("#links").querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => {
+    await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "Copied";
+  });
+  $("#links").querySelectorAll("[data-revoke]").forEach(b => b.onclick = async () => {
+    if (!confirm("Revoke this link? The teacher will no longer be able to open it.")) return;
+    await api(`/links/${b.dataset.revoke}`, { method: "DELETE" }); loadLinks();
+  });
+}
+$("#mklink").onclick = async () => {
+  const teacher = $("#teacher").value.trim();
+  if (!teacher) return alert("Write the teacher's name.");
+  await postJSON(`/papers/${currentPaper}/links`, { teacher });
+  $("#teacher").value = "";
+  loadLinks();
+};
+
+// ---- flagged queue ----
+let fOffset = 0;
+const flagged = {};
+$("#f-class").onchange = () => {
+  const subs = Object.keys(catalog[$("#f-class").value] || {}).sort();
+  $("#f-subject").innerHTML = `<option value="">All</option>` + subs.map(s => `<option>${esc(s)}</option>`).join("");
+  loadFlagged(true);
+};
+$("#f-subject").onchange = () => loadFlagged(true);
+$("#f-more").onclick = () => loadFlagged(false);
+
+async function loadFlagged(reset) {
+  if (reset) { fOffset = 0; $("#f-list").innerHTML = ""; }
+  const qs = new URLSearchParams({ status: "flagged", limit: 50, offset: fOffset });
+  if ($("#f-class").value) qs.set("klass", $("#f-class").value);
+  if ($("#f-subject").value) qs.set("subject", $("#f-subject").value);
+  const res = await api("/questions?" + qs);
+  fOffset += res.items.length;
+  if (reset) $("#f-list").insertAdjacentHTML("beforeend", `<p class="muted">${res.total} flagged</p>`);
+  res.items.forEach(q => $("#f-list").insertAdjacentHTML("beforeend", flaggedCard(q)));
+  $("#f-more").classList.toggle("hidden", fOffset >= res.total);
+  wireFlagged();
+}
+
+function flaggedCard(q) {
+  flagged[q.id] = q;
+  return `<div class="card q" data-id="${esc(q.id)}" data-type="${esc(q.type)}">
+    <div class="muted">${esc(q.class)} ${esc(q.subject)} · ${meta(q)} · ${esc(q.source || "")}</div>
+    <div style="margin-top:6px">${questionHTML(q)}</div>
+    <div class="row actions">
+      <button class="ok" data-f="approved">Approve</button>
+      <button data-f="edit">Edit</button>
+      <button data-f="photo">Add figure</button>
+      <button class="danger" data-f="rejected">Reject</button>
+    </div><div class="panel hidden"></div></div>`;
+}
+
+function wireFlagged() {
+  document.querySelectorAll("#f-list .q").forEach(card => {
+    if (card.dataset.wired) return;
+    card.dataset.wired = 1;
+    const id = card.dataset.id, panel = $(".panel", card);
+    const done = (msg, cls) => { card.innerHTML = `<div class="banner ${cls}">${msg}</div>`; };
+    const patch = body => api(`/questions/${encodeURIComponent(id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    card.querySelectorAll("[data-f]").forEach(b => b.onclick = async () => {
+      const f = b.dataset.f;
+      if (f === "approved" || f === "rejected") {
+        try { await patch({ status: f }); done(f === "approved" ? "Approved: papers can use it now." : "Rejected.", f === "approved" ? "ok" : "bad"); }
+        catch (e) { alert(e.message); }
+      } else if (f === "edit") {
+        const stem = flagged[id].stem, opts = flagged[id].options || [];
+        panel.classList.remove("hidden");
+        panel.innerHTML = `<label>Question</label><textarea class="stem-in">${esc(stem)}</textarea>
+          ${card.dataset.type === "mcq" ? opts.map(o => `<input class="opt" value="${esc(o)}" style="margin-top:4px">`).join("") : ""}
+          <div class="row" style="margin-top:8px"><button class="primary save">Save and approve</button></div>`;
+        $(".save", panel).onclick = async () => {
+          const options = card.dataset.type === "mcq" ? [...panel.querySelectorAll(".opt")].map(i => i.value) : null;
+          try { await patch({ stem: $(".stem-in", panel).value, options, status: "approved" }); done("Saved and approved.", "ok"); }
+          catch (e) { alert(e.message); }
+        };
+      } else if (f === "photo") {
+        panel.classList.remove("hidden");
+        panel.innerHTML = `<input type="file" accept="image/jpeg,image/png,image/webp" class="file">
+          <div class="row" style="margin-top:8px"><button class="primary save">Upload</button></div>`;
+        $(".save", panel).onclick = async () => {
+          const file = $(".file", panel).files[0];
+          if (!file) return alert("Choose an image first.");
+          const fd = new FormData(); fd.append("file", file);
+          try {
+            const q = await api(`/questions/${encodeURIComponent(id)}/image`, { method: "POST", body: fd });
+            card.outerHTML = flaggedCard(q); wireFlagged();
+          } catch (e) { alert(e.message); }
+        };
+      }
+    });
+  });
+}
+
+start();
+</script>
+</body>
+</html>

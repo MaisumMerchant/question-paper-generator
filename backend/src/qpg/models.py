@@ -112,6 +112,31 @@ class PaperVersion(Base):
     paper: Mapped[Paper] = relationship(back_populates="versions")
 
 
+class ReviewLink(Base):
+    """A teacher's no-login link to review one paper. The URL carries `id` and its signature."""
+
+    __tablename__ = "review_links"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: "rvw_" + _uuid())
+    paper_id: Mapped[str] = mapped_column(ForeignKey("papers.id"), index=True)
+    teacher: Mapped[str] = mapped_column(String(100))
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class QuestionEdit(Base):
+    """Every change to a question's text, status or figure, with who made it."""
+
+    __tablename__ = "question_edits"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    question_id: Mapped[str] = mapped_column(ForeignKey("questions.id"), index=True)
+    by: Mapped[str] = mapped_column(String(100))
+    before: Mapped[dict] = mapped_column(JSON)
+    after: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 _engine = None
 _Session: sessionmaker[Session] | None = None
 

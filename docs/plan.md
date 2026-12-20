@@ -1,0 +1,48 @@
+# Build plan
+
+Follows [blueprint.html](blueprint.html) (Exam Paper Pipeline & Architecture Blueprint).
+
+## Phase 1: clean bank and PDF engine (done)
+
+- Question bank for IX–XII, English medium: 10,013 questions, 8,940 approved, 1,137 flagged.
+  - Sources: 2022+ past papers and every STBB book exercise.
+  - Every question is tagged with its chapter from the book's contents pages.
+- Dedup: exact repeats merge their years; same-template and loose variants share a cluster; a paper uses at most one question per cluster.
+- Paper builder: chapter round-robin, weighted by how often and how recently a question appeared.
+- Renderer: LIFE EDUCATION CENTRE house style, auto-fit 11.8pt → 10pt into the target pages, 2-up [1|1] [2|2] print PDF.
+- Differences from the blueprint:
+  - SQLite locally. Postgres works through `QPG_DATABASE_URL` when hosted.
+  - Character n-gram similarity instead of pgvector embeddings. Same rules; it can be swapped later.
+
+## Phase 2: teacher review links and admin dashboard (built)
+
+Teacher review link (no login, opens in WhatsApp's in-app browser):
+- Signed link per paper and teacher. It can be revoked, and it stops editing once the paper is approved.
+- Page images of the paper, so phones that can't show PDFs inline still see the exact layout.
+- Per question:
+  - Swap: pick from same-chapter questions that are not duplicates of anything already in the paper.
+  - Fix a typo inline: the fix goes into the bank, so every later paper gets it.
+  - Replace with your own text, or attach a photo or diagram.
+- Every change re-renders both PDFs as a new version and is logged with the teacher's name. Old versions are kept.
+- Approve: locks the paper and copies the final review and 2-up print PDFs into the archive folder, `IX/ X/ XI/ XII/`.
+
+Admin dashboard (for you):
+- Build a paper: class, subject, module, chapters, counts and marks per section.
+- Papers list: versions, status, PDFs, and "create review link" with a WhatsApp share button.
+- Flagged queue: questions waiting for review (missing figure, reading passage, chapter mismatch). Approve, edit, attach a figure, or reject.
+
+Frontend: plain HTML pages served by the FastAPI app instead of a separate Next.js/React app. There's no build step, it's one deployable, and it's light on phones.
+
+Archive: approved PDFs go to `QPG_ARCHIVE_DIR`. Point it at a Google Drive for Desktop folder and they land in Drive with no API keys.
+
+## Decisions needed from you
+
+1. **Hosting.** Teachers can only open links if the server is reachable from the internet. Options:
+   - (a) This PC with a Cloudflare tunnel: free, but works only while the PC is on.
+   - (b) A hosted server (Render / Railway) with Supabase Postgres: free tiers, always on, needs accounts.
+2. **Urdu, Islamiat and Sindhi banks.** The blueprint includes them, but so far we've kept the bank English-medium. Say if you want them; they need their own sources.
+3. **Phase 3, the WhatsApp Cloud API bot.** Needs a Meta Business account, a verified number and per-message fees. Until then, review links are shared with the WhatsApp share button.
+
+## Phase 3: WhatsApp bot (later)
+
+A webhook on the same API. A teacher messages "XI Physics Module 3", gets the review PDF plus the Phase 2 link, and is notified when the print PDFs are archived.

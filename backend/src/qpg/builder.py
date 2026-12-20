@@ -121,23 +121,45 @@ def build(db: Session, bp: Blueprint, seed: int) -> BuildResult:
     return result
 
 
-def swap(db: Session, bp: Blueprint, selection: dict[str, list[str]], question_id: str, seed: int) -> str:
-    """Replace one question, preferring the same chapter. Returns the new id."""
+def section_of(selection: dict[str, list[str]], question_id: str) -> str:
     code = next((c for c, ids in selection.items() if question_id in ids), None)
     if code is None:
         raise KeyError(f"{question_id} is not in this paper")
+    return code
+
+
+def candidates(db: Session, bp: Blueprint, selection: dict[str, list[str]], question_id: str) -> list[Question]:
+    """Questions that may replace `question_id`: its section's pool minus every
+    cluster already in the paper. Same chapter first, then most-asked first."""
+    code = section_of(selection, question_id)
     spec = next(s for s in bp.sections if s.code == code)
     old = db.get(Question, question_id)
     assert old is not None
-
     in_paper = [db.get(Question, i) for ids in selection.values() for i in ids]
     used_clusters = {q.cluster_id for q in in_paper if q is not None}
     pool = [q for q in _pool(db, bp, spec) if q.cluster_id not in used_clusters]
-    if not pool:
-        raise LookupError(f"no unused question left for section {code}")
-    same_chapter = [q for q in pool if q.chapter == old.chapter]
     newest = max((y for q in pool for y in (q.years_appeared or [])), default=0)
-    new = _weighted_pick(random.Random(seed), same_chapter or pool, newest)
+    pool.sort(key=lambda q: (q.chapter != old.chapter, -_weight(q, newest), q.id))
+    return pool
+
+
+def swap(db: Session, bp: Blueprint, selection: dict[str, list[str]], question_id: str, seed: int,
+         replacement_id: str | None = None) -> str:
+    """Replace one question with `replacement_id`, or with a weighted random pick
+    from the same chapter (any listed chapter if that one is used up). Returns the new id."""
+    code = section_of(selection, question_id)
+    pool = candidates(db, bp, selection, question_id)
+    if replacement_id is not None:
+        new = next((q for q in pool if q.id == replacement_id), None)
+        if new is None:
+            raise LookupError(f"{replacement_id} cannot replace {question_id} in this paper")
+    else:
+        if not pool:
+            raise LookupError(f"no unused question left for section {code}")
+        old_chapter = db.get(Question, question_id).chapter  # type: ignore[union-attr]
+        same_chapter = [q for q in pool if q.chapter == old_chapter]
+        newest = max((y for q in pool for y in (q.years_appeared or [])), default=0)
+        new = _weighted_pick(random.Random(seed), same_chapter or pool, newest)
 
     selection[code] = [new.id if i == question_id else i for i in selection[code]]
     return new.id

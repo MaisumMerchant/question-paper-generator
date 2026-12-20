@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exam Paper Pipeline &amp; Architecture Blueprint</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+<style>
+  /* Utilitarian · Technical Architecture Blueprint · Answer-first hero · End-to-End Pipeline -> Data & Dedup Engine -> Dynamic 2-Page & 2-Up Imposition -> Review Workflow Comparison -> Recommended Stack -> Rollout Roadmap · Space Grotesk + Inter + JetBrains Mono · Crisp Gallery White (#FFFFFF) + Cobalt (#1D4ED8 / #1E3A8A) · 0px radius · 0 cards · Inline SVG pipeline & 2-up imposition diagram */
+  :root {
+    --paper: #ffffff;
+    --ink: #111827;
+    --ink2: #374151;
+    --mute: #4b5563;
+    --hair: #d1d5db;
+    --accent: #1d4ed8;
+    --accent-text: #1e3a8a;
+    --accent-2: #0f766e;
+    --accent-2-text: #115e59;
+    --tint: #f3f6fb;
+    --pad-x: clamp(24px, 8vw, 96px);
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 16px;
+    line-height: 1.62;
+  }
+  body {
+    padding: 56px var(--pad-x) 84px;
+  }
+  main {
+    max-width: 1120px;
+    margin: 0 auto;
+  }
+  .measure {
+    max-width: 68ch;
+  }
+  h1, h2, h3 {
+    font-family: 'Space Grotesk', 'Inter', sans-serif;
+    color: var(--ink);
+    text-wrap: pretty;
+    margin: 0;
+  }
+  h1 {
+    font-size: clamp(34px, 4.4vw, 52px);
+    font-weight: 700;
+    line-height: 1.08;
+    letter-spacing: -0.025em;
+    margin-bottom: 16px;
+  }
+  h2 {
+    font-size: clamp(24px, 2.8vw, 30px);
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.015em;
+    margin-bottom: 14px;
+  }
+  h3 {
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.3;
+    margin: 22px 0 8px;
+  }
+  p {
+    margin: 0 0 14px;
+    color: var(--ink2);
+  }
+  .deck {
+    font-size: 18px;
+    line-height: 1.52;
+    color: var(--ink2);
+    max-width: 66ch;
+    margin-bottom: 28px;
+  }
+  .hero-verdict {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 24px;
+    border-top: 2px solid var(--ink);
+    border-bottom: 1px solid var(--hair);
+    padding: 20px 0;
+    margin-top: 20px;
+  }
+  .metric-val {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--accent-text);
+    line-height: 1.15;
+    margin-bottom: 4px;
+  }
+  .metric-lbl {
+    font-size: 14px;
+    color: var(--ink2);
+    line-height: 1.4;
+  }
+
+  .sec {
+    margin-top: 64px;
+    padding-top: 28px;
+    border-top: 1px solid var(--hair);
+  }
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+    gap: 32px;
+    align-items: start;
+  }
+  .cols-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 32px;
+    margin-top: 20px;
+  }
+  .cols-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 24px;
+    margin-top: 20px;
+  }
+  .col-item {
+    border-top: 1px solid var(--hair);
+    padding-top: 14px;
+  }
+
+  ul, ol {
+    margin: 0 0 14px;
+    padding-left: 20px;
+    color: var(--ink2);
+  }
+  li {
+    margin-bottom: 7px;
+  }
+  strong {
+    color: var(--ink);
+  }
+  code {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13.5px;
+    background: var(--tint);
+    color: var(--accent-text);
+    padding: 1px 5px;
+  }
+  pre {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    line-height: 1.5;
+    background: var(--tint);
+    color: var(--ink);
+    padding: 16px 18px;
+    margin: 14px 0 18px;
+    border-left: 3px solid var(--accent);
+    overflow-x: auto;
+  }
+
+  .table-wrap {
+    overflow-x: auto;
+    margin: 18px 0 22px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14.5px;
+    line-height: 1.45;
+  }
+  th {
+    text-align: left;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink);
+    padding: 10px 12px 10px 0;
+    border-bottom: 2px solid var(--ink);
+    vertical-align: bottom;
+  }
+  td {
+    padding: 11px 12px 11px 0;
+    border-bottom: 1px solid var(--hair);
+    color: var(--ink2);
+    vertical-align: top;
+  }
+  td.nowrap {
+    white-space: nowrap;
+  }
+  .rec-row td {
+    color: var(--ink);
+    font-weight: 500;
+  }
+  .badge {
+    display: inline-block;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--accent-2-text);
+    border-bottom: 2px solid var(--accent-2);
+    padding-bottom: 1px;
+  }
+
+  figure {
+    margin: 26px 0 28px;
+  }
+  .fig-title {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--ink);
+    margin-bottom: 10px;
+  }
+  figcaption {
+    font-size: 13px;
+    color: var(--mute);
+    margin-top: 8px;
+  }
+  svg text {
+    font-family: 'Inter', sans-serif;
+  }
+  .svg-mono {
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  .band {
+    margin-inline: calc(-1 * var(--pad-x));
+    padding: 36px var(--pad-x);
+    background: var(--tint);
+    margin-top: 56px;
+    border-top: 1px solid var(--hair);
+    border-bottom: 1px solid var(--hair);
+  }
+  .band-inner {
+    max-width: 1120px;
+    margin: 0 auto;
+  }
+  .pull {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: clamp(22px, 2.6vw, 28px);
+    font-weight: 600;
+    line-height: 1.32;
+    color: var(--ink);
+    border-left: 3px solid var(--accent);
+    padding-left: 20px;
+    margin: 22px 0;
+    max-width: 62ch;
+  }
+
+  .roadmap-step {
+    display: grid;
+    grid-template-columns: 110px minmax(0, 1fr);
+    gap: 20px;
+    padding: 18px 0;
+    border-top: 1px solid var(--hair);
+  }
+  .roadmap-phase {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--accent-text);
+    padding-top: 3px;
+  }
+
+  @media screen and (max-width: 780px) {
+    .hero-verdict, .split, .cols-2, .cols-3 {
+      grid-template-columns: 1fr;
+      gap: 18px;
+    }
+    .roadmap-step {
+      grid-template-columns: 1fr;
+      gap: 6px;
+    }
+  }
+  @media print {
+    @page { size: A4; margin: 12mm 8mm; background: var(--paper, #fff); }
+    :root { --pad-x: 4mm; }
+    html, body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { margin: 0 !important; padding: 0 var(--pad-x) !important; }
+    *:not(.img-wrap) { overflow: visible !important; }
+    * { white-space: normal !important; }
+    section, .sec, .sec-s { margin-top: 32px !important; }
+    table { display: table !important; width: 100% !important; max-width: 100% !important; table-layout: auto !important; border-collapse: collapse; font-size: 12px; }
+    thead { display: table-header-group; }
+    tfoot { display: table-row-group; }
+    th, td { overflow-wrap: break-word; padding: 6px 8px !important; }
+    img, svg { max-width: 100% !important; max-height: 185mm; height: auto; }
+    pre, code { white-space: pre-wrap !important; overflow-wrap: break-word; }
+    tr, li, dt, dd, img, svg, figure, blockquote, pre, article, section > div > div, section > div:has(> h2:last-child, > h3:last-child) { break-inside: avoid; }
+    h1, h2, h3, h4, h5, h6, dt, :first-child:has(+ h2, + h3, + h4) { break-after: avoid; break-inside: avoid; }
+    p { orphans: 3; widows: 3; }
+    main > :last-child, section:last-child, ol:last-child, ul:last-child, li:last-child { margin-bottom: 0 !important; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+  <header>
+    <h1>Rebuild the exam pipeline around clean clusters, dynamic 2-page flow, and 2-up print imposition</h1>
+    <p class="deck">
+      Paperloom solved question selection, not paper production. Moving from scratch to a clean database, an auto-fitting WeasyPrint engine, dual PDF exports (review + cut-ready 2-up), and a link-based teacher review loop eliminates manual reformatting across every subject—including English, Urdu, Islamiat, and Sindhi—while leaving a direct path to a WhatsApp bot later.
+    </p>
+    <div class="hero-verdict">
+      <div>
+        <div class="metric-val">2-stage dedup</div>
+        <div class="metric-lbl">Zero exact duplicates stored; near-duplicates grouped by similarity score so both never land in one paper.</div>
+      </div>
+      <div>
+        <div class="metric-val">2-page + 2-up</div>
+        <div class="metric-lbl">Section B flows naturally onto Page 1 when space permits, then auto-imposes into [1 | 1] and [2 | 2] sheets.</div>
+      </div>
+      <div>
+        <div class="metric-val">Web link &rarr; Bot</div>
+        <div class="metric-lbl">Start with a signed review link sent on WhatsApp; attach the WhatsApp Cloud API bot on top of the exact same API.</div>
+      </div>
+    </div>
+  </header>
+
+  <section class="sec">
+    <h2>One API drives ingestion, deduplication, layout, review, and printing</h2>
+    <p class="measure">
+      Instead of stuffing everything into a browser-only static site (which cannot run Python PDF imposition, Nastaliq shaping, or similarity clustering reliably), split the system into three small, clean layers: a <strong>Postgres + pgvector</strong> question bank, a <strong>FastAPI (Python)</strong> worker that owns deduplication, rendering, and imposition, and a thin <strong>web UI</strong> used by you today and linked directly to teachers over WhatsApp.
+    </p>
+
+    <figure>
+      <div class="fig-title">Every paper moves through seven deterministic stages without manual Word or PDF edits</div>
+      <svg viewBox="0 0 720 300" width="100%" role="img" aria-label="End-to-end architecture pipeline">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#1d4ed8"/>
+          </marker>
+          <marker id="arr2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f766e"/>
+          </marker>
+        </defs>
+
+        <!-- Row 1: Ingestion & Storage -->
+        <rect x="16" y="24" width="150" height="72" fill="#f3f6fb" stroke="#1d4ed8" stroke-width="1.5"/>
+        <text x="91" y="50" text-anchor="middle" font-size="13" font-weight="700" fill="#111827">1. New-Book Filter</text>
+        <text x="91" y="69" text-anchor="middle" font-size="12" fill="#4b5563">STBB PDFs from</text>
+        <text x="91" y="84" text-anchor="middle" font-size="12" fill="#4b5563">edition year &ge; cutoff</text>
+
+        <line x1="166" y1="60" x2="196" y2="60" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#arr)"/>
+
+        <rect x="200" y="24" width="156" height="72" fill="#f3f6fb" stroke="#1d4ed8" stroke-width="1.5"/>
+        <text x="278" y="50" text-anchor="middle" font-size="13" font-weight="700" fill="#111827">2. Dedup Engine</text>
+        <text x="278" y="69" text-anchor="middle" font-size="12" fill="#4b5563">Hash exact matches;</text>
+        <text x="278" y="84" text-anchor="middle" font-size="12" fill="#4b5563">score loose clusters</text>
+
+        <line x1="356" y1="60" x2="386" y2="60" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#arr)"/>
+
+        <rect x="390" y="24" width="146" height="72" fill="#f3f6fb" stroke="#111827" stroke-width="1.5"/>
+        <text x="463" y="50" text-anchor="middle" font-size="13" font-weight="700" fill="#111827">3. Clean Bank</text>
+        <text x="463" y="69" text-anchor="middle" font-size="12" fill="#4b5563">Postgres + pgvector</text>
+        <text x="463" y="84" text-anchor="middle" font-size="12" fill="#4b5563">All subjects + RTL</text>
+
+        <line x1="536" y1="60" x2="566" y2="60" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#arr)"/>
+
+        <rect x="570" y="24" width="134" height="72" fill="#f3f6fb" stroke="#1d4ed8" stroke-width="1.5"/>
+        <text x="637" y="50" text-anchor="middle" font-size="13" font-weight="700" fill="#111827">4. Paper Builder</text>
+        <text x="637" y="69" text-anchor="middle" font-size="12" fill="#4b5563">1 per cluster max;</text>
+        <text x="637" y="84" text-anchor="middle" font-size="12" fill="#4b5563">chapter weight balance</text>
+
+        <!-- Turn down -->
+        <line x1="637" y1="96" x2="637" y2="146" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#arr)"/>
+
+        <!-- Row 2: Rendering & Review -->
+        <rect x="514" y="150" width="190" height="76" fill="#f3f6fb" stroke="#0f766e" stroke-width="1.5"/>
+        <text x="609" y="176" text-anchor="middle" font-size="13" font-weight="700" fill="#111827">5. Dynamic 2-Page Engine</text>
+        <text x="609" y="195" text-anchor="middle" font-size="12" fill="#4b5563">WeasyPrint + Nastaliq / Math</text>
+        <text x="609" y="211" text-anchor="middle" font-size="12" fill="#4b5563">Auto-fits font &amp; Section B flow</text>
+
+        <line x1="514" y1="188" x2="480" y2="188" stroke="#0f766e" stroke-width="1.8" marker-end="url(#arr2)"/>
+
+        <rect x="292" y="150" width="184" height="76" fill="#f3f6fb" stroke="#0f766e" stroke-width="1.5"/>
+        <text x="384" y="176" text-anchor="middle" font-size="13" font-weight="700" fill="#111827">6. Dual PDF Exporter</text>
+        <text x="384" y="195" text-anchor="middle" font-size="12" fill="#4b5563">Review: A4 (P1, P2)</text>
+        <text x="384" y="211" text-anchor="middle" font-size="12" fill="#4b5563">Print: 2-up [1|1] then [2|2]</text>
+
+        <line x1="292" y1="188" x2="256" y2="188" stroke="#0f766e" stroke-width="1.8" marker-end="url(#arr2)"/>
+
+        <rect x="16" y="150" width="236" height="76" fill="#ffffff" stroke="#111827" stroke-width="1.8"/>
+        <text x="134" y="176" text-anchor="middle" font-size="13" font-weight="700" fill="#111827">7. Review &amp; Approval Loop</text>
+        <text x="134" y="195" text-anchor="middle" font-size="12" fill="#4b5563">v1: Signed web link via WhatsApp</text>
+        <text x="134" y="211" text-anchor="middle" font-size="12" fill="#4b5563">v2: WhatsApp Cloud API bot</text>
+
+        <!-- Feedback loop back to Builder -->
+        <path d="M 134 226 L 134 268 L 637 268 L 637 230" fill="none" stroke="#4b5563" stroke-width="1.4" stroke-dasharray="5 4"/>
+        <line x1="637" y1="268" x2="637" y2="230" stroke="#4b5563" stroke-width="1.4" marker-end="url(#arr)"/>
+        <text x="384" y="261" text-anchor="middle" font-size="12" fill="#4b5563">Teacher swap, typo edit, or approval triggers instant re-render &amp; Drive archive</text>
+      </svg>
+      <figcaption>Architecture separates data quality (top row) from layout, imposition, and teacher feedback (bottom row) so any frontend—web or WhatsApp—calls the same FastAPI endpoints.</figcaption>
+    </figure>
+  </section>
+
+  <section class="sec">
+    <div class="split">
+      <div>
+        <h2>Clean new-book data &amp; similarity clustering</h2>
+        <p>
+          Your current pain with duplicates came from treating every year&rsquo;s printed question as a separate row. A proper database stores <strong>one canonical question</strong> per exact text, tags every year it appeared, and links loose duplicates with a measurable score instead of deleting useful variety.
+        </p>
+      </div>
+      <div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Match Type</th>
+                <th>Similarity Rule</th>
+                <th>What the System Does</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Exact / literal</strong></td>
+                <td class="nowrap"><code>hash == hash</code></td>
+                <td>Rejected on import. Merges <code>years_appeared</code> (e.g. <code>[2022, 2024, 2025]</code>) onto the single existing row so importance weight rises without duplicate text.</td>
+              </tr>
+              <tr>
+                <td><strong>Template numerical</strong></td>
+                <td class="nowrap"><code>&ge; 0.90</code> masked</td>
+                <td>Numbers are replaced with <code>&lt;NUM&gt;</code> before hashing. Catches swapped-number Boyle&rsquo;s Law clones automatically and puts them in the same <code>cluster_id</code>.</td>
+              </tr>
+              <tr>
+                <td><strong>Loose / conceptual</strong></td>
+                <td class="nowrap"><code>0.78 &ndash; 0.92</code></td>
+                <td>Cosine similarity via multilingual embeddings (<code>pgvector</code>). Kept in the bank with its exact score stored so you can inspect variants—but the Paper Builder enforces <strong>at most one question per cluster</strong> in a single exam.</td>
+              </tr>
+              <tr>
+                <td><strong>Distinct</strong></td>
+                <td class="nowrap"><code>&lt; 0.78</code></td>
+                <td>Stored as its own independent cluster, free to be sampled alongside any other question in the chapter.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <pre><code>{
+  "id": "xi-phys-ch10-b-041",
+  "class": "XI",
+  "subject": "Physics",
+  "book_edition_year": 2022,
+  "chapter": 10,
+  "section": "B",
+  "marks": 4,
+  "language": "en",          // "en" | "ur" | "sd"
+  "dir": "ltr",              // "ltr" | "rtl"
+  "stem": "A 20 m wire of area 1 mm^2 and resistance 5 Ohm: find conductivity.",
+  "stem_template": "a &lt;NUM&gt; m wire of area &lt;NUM&gt; mm^2 and resistance &lt;NUM&gt; ohm: find conductivity.",
+  "cluster_id": "cls_xi_phys_conductivity_01",
+  "similarity_to_canonical": 0.96,
+  "years_appeared": [2024, 2025],
+  "group_tags": ["PE,PM", "S.G."],
+  "status": "approved"       // "draft" | "approved" | "flagged"
+}</code></pre>
+      </div>
+    </div>
+
+    <div class="cols-2">
+      <div class="col-item">
+        <h3>Strict new-book cutoff per subject</h3>
+        <p>
+          Maintain a small config table <code>subject_editions</code> storing the exact year STBB updated each book (for example, XI Physics from <code>2022</code>/new syllabus onward, omitting older chapters moved from XII). Ingestion automatically drops or quarantines any question whose <code>source_year &lt; cutoff_year</code> unless it is explicitly verified as belonging to the new syllabus.
+        </p>
+      </div>
+      <div class="col-item">
+        <h3>Multilingual &amp; RTL baked into the schema</h3>
+        <p>
+          English, Urdu, Islamiat, and Sindhi live in the exact same table with explicit <code>language</code> and <code>dir</code> fields, plus Unicode normalization (e.g. unifying Arabic/Urdu Yeh and Kaf characters) before hashing so Urdu/Sindhi duplicates are caught reliably too. Rendering picks <code>Noto Nastaliq Urdu</code> for Urdu, <code>Noto Naskh Arabic</code> for Islamiat/Sindhi, and <code>Liberation Sans</code> for English automatically.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <h2>Stop forcing page breaks before Section B—auto-fit both pages and emit 2-up print PDFs</h2>
+    <p class="measure">
+      Your biggest formatting frustration was watching Section A leave 30% blank space on Page 1 while Section B got pushed to Page 2, then manually printing <code>1,1,2,2</code> sheets to cut down the middle. Both problems are pure math in Python—solve them once inside the rendering service.
+    </p>
+
+    <figure>
+      <div class="fig-title">Dynamic flow fills Page 1 naturally, then pypdf generates cut-ready [P1 | P1] and [P2 | P2] sheets</div>
+      <svg viewBox="0 0 720 265" width="100%" role="img" aria-label="Dynamic 2-page flow and 2-up cut-ready imposition diagram">
+        <!-- Left: Old rigid layout -->
+        <text x="90" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#4b5563">Old rigid break</text>
+        <rect x="26" y="34" width="60" height="86" fill="#ffffff" stroke="#d1d5db" stroke-width="1.4"/>
+        <text x="56" y="54" text-anchor="middle" font-size="12" fill="#111827">Sec A</text>
+        <rect x="34" y="64" width="44" height="18" fill="#e5e7eb"/>
+        <text x="56" y="106" text-anchor="middle" font-size="12" fill="#6b7280">empty</text>
+
+        <rect x="94" y="34" width="60" height="86" fill="#ffffff" stroke="#d1d5db" stroke-width="1.4"/>
+        <text x="124" y="54" text-anchor="middle" font-size="12" fill="#111827">Sec B</text>
+        <text x="124" y="76" text-anchor="middle" font-size="12" fill="#111827">Sec C</text>
+        <rect x="102" y="88" width="44" height="22" fill="#fca5a5" opacity="0.5"/>
+        <text x="124" y="103" text-anchor="middle" font-size="12" fill="#991b1b">cramped</text>
+
+        <!-- Middle: Dynamic balanced 2-page -->
+        <text x="275" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#1e3a8a">1. Review PDF (A4 portrait)</text>
+        <rect x="210" y="34" width="60" height="86" fill="#f3f6fb" stroke="#1d4ed8" stroke-width="1.6"/>
+        <text x="240" y="56" text-anchor="middle" font-size="12" font-weight="600" fill="#111827">Sec A</text>
+        <line x1="220" y1="74" x2="260" y2="74" stroke="#93c5fd" stroke-width="1"/>
+        <text x="240" y="96" text-anchor="middle" font-size="12" fill="#1e3a8a">B Q1&ndash;3</text>
+
+        <rect x="280" y="34" width="60" height="86" fill="#f3f6fb" stroke="#1d4ed8" stroke-width="1.6"/>
+        <text x="310" y="56" text-anchor="middle" font-size="12" fill="#1e3a8a">B Q4&ndash;8</text>
+        <line x1="290" y1="74" x2="330" y2="74" stroke="#93c5fd" stroke-width="1"/>
+        <text x="310" y="96" text-anchor="middle" font-size="12" font-weight="600" fill="#111827">Sec C</text>
+
+        <text x="275" y="142" text-anchor="middle" font-size="12" fill="#4b5563">Font auto-search: 11.8pt &rarr; 10.6pt</text>
+        <text x="275" y="159" text-anchor="middle" font-size="12" fill="#4b5563">Stops at largest readable 2-page fit</text>
+
+        <!-- Arrow to 2-up -->
+        <line x1="354" y1="77" x2="394" y2="77" stroke="#0f766e" stroke-width="2" marker-end="url(#arr2)"/>
+
+        <!-- Right: 2-up cut-ready landscape sheets -->
+        <text x="556" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#115e59">2. Print PDF (2-up landscape)</text>
+        <!-- Sheet 1: [P1 | P1] -->
+        <rect x="406" y="34" width="144" height="88" fill="#ffffff" stroke="#0f766e" stroke-width="1.6"/>
+        <line x1="478" y1="34" x2="478" y2="122" stroke="#0f766e" stroke-width="1.2" stroke-dasharray="4 3"/>
+        <text x="442" y="82" text-anchor="middle" font-size="14" font-weight="700" fill="#115e59">P1</text>
+        <text x="514" y="82" text-anchor="middle" font-size="14" font-weight="700" fill="#115e59">P1</text>
+        <text x="478" y="140" text-anchor="middle" font-size="12" fill="#4b5563">Sheet 1 (slice center)</text>
+
+        <!-- Sheet 2: [P2 | P2] -->
+        <rect x="562" y="34" width="144" height="88" fill="#ffffff" stroke="#0f766e" stroke-width="1.6"/>
+        <line x1="634" y1="34" x2="634" y2="122" stroke="#0f766e" stroke-width="1.2" stroke-dasharray="4 3"/>
+        <text x="598" y="82" text-anchor="middle" font-size="14" font-weight="700" fill="#115e59">P2</text>
+        <text x="670" y="82" text-anchor="middle" font-size="14" font-weight="700" fill="#115e59">P2</text>
+        <text x="634" y="140" text-anchor="middle" font-size="12" fill="#4b5563">Sheet 2 (duplex or stack)</text>
+
+        <!-- Bottom note bar -->
+        <rect x="26" y="188" width="680" height="58" fill="#f3f6fb" stroke="#d1d5db" stroke-width="1"/>
+        <text x="44" y="213" font-size="12.5" font-weight="700" fill="#111827">Imposition algorithm (pypdf, &lt; 0.2s per paper):</text>
+        <text x="44" y="233" font-size="12" fill="#374151">Scale each A4 portrait page (210&times;297 mm) to half of A4 landscape (148.5&times;210 mm), place left &amp; right identically.</text>
+      </svg>
+      <figcaption>No manual page breaks: Section B flows straight beneath Section A on Page 1, and each finalized paper emits both the single-page review PDF and the [1 | 1] / [2 | 2] cut-ready print PDF.</figcaption>
+    </figure>
+
+    <div class="cols-2">
+      <div class="col-item">
+        <h3>How the auto-fit loop works</h3>
+        <ul>
+          <li><strong>No hard break before Section B:</strong> Only keep each individual question atomic (<code>break-inside: avoid</code>) and headings attached to Q1 (<code>break-after: avoid</code>).</li>
+          <li><strong>Binary search readability:</strong> Try font sizes from <code>11.8pt</code> down to <code>10.0pt</code> (with proportional line-height and <code>margin-bottom</code>) in WeasyPrint until <code>page_count == 2</code>. Pick the <strong>largest</strong> font that fits two pages with balanced bottom fill (targeting &ge; 65% fill on Page 2).</li>
+          <li><strong>Hard readability floor:</strong> Never shrink below <code>10.0pt</code>. If a paper still spills onto Page 3 (e.g. a very long English comprehension), flag it and switch cleanly to a balanced 3-page layout or 2-column MCQ grid automatically.</li>
+        </ul>
+      </div>
+      <div class="col-item">
+        <h3>Your exact house style as one locked template</h3>
+        <ul>
+          <li><strong>Consistent header:</strong> Centered, underlined <code>LIFE EDUCATION CENTRE / MODULE # N / CLASS SUBJECT</code> with <code>Total Marks</code> left and <code>Total time</code> right.</li>
+          <li><strong>Zero clutter:</strong> No horizontal divider rules, no Student Name/Roll No. box, no running footers, no syllabus line.</li>
+          <li><strong>No WeasyPrint gaps:</strong> Use plain block and HTML <code>&lt;table&gt;</code> layouts (never nested CSS grid/flex inside a flex item) and explicit RTL tables for Urdu/Sindhi so Nastaliq ligatures never clip or drift.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <h2>Start with signed web review links—then layer a WhatsApp bot on the same API</h2>
+    <p class="measure">
+      You asked how teachers should review and edit papers without the WhatsApp chaos. Below is an honest comparison of all three workflows—including real adoption friction with coaching-center teachers in Pakistan.
+    </p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Dimension</th>
+            <th>Option A: Signed Web Review Link</th>
+            <th>Option B: Admin Dashboard + Manual WhatsApp</th>
+            <th>Option C: Full WhatsApp Bot MVP</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="rec-row">
+            <td><strong>Recommendation</strong></td>
+            <td><span class="badge">Best v1 (Start Here)</span></td>
+            <td>Fastest solo fallback</td>
+            <td>Best v2 (Add Later)</td>
+          </tr>
+          <tr>
+            <td><strong>How it works</strong></td>
+            <td>You generate the paper and send a unique link on WhatsApp (no login needed). Teacher taps to preview the 2-page PDF, tap &ldquo;Swap&rdquo; on any question (picking from same-chapter non-duplicate options), fix a typo inline, or tap &ldquo;Approve.&rdquo;</td>
+            <td>You send the review PDF on WhatsApp like today. Teacher sends text/voice notes back; you make the swap or edit in 5 seconds inside your web dashboard and click Re-export.</td>
+            <td>Teachers message the WhatsApp Business number directly (e.g., <em>&ldquo;XI Physics Module 3&rdquo;</em>), receive the PDF, and reply with buttons or commands to swap questions and approve.</td>
+          </tr>
+          <tr>
+            <td><strong>Build effort</strong></td>
+            <td class="nowrap">Low&ndash;Medium (1&ndash;2 wks)</td>
+            <td class="nowrap">Low (3&ndash;5 days)</td>
+            <td class="nowrap">High (3&ndash;5 wks)</td>
+          </tr>
+          <tr>
+            <td><strong>Ongoing cost</strong></td>
+            <td>Free tier (Vercel + Render/Railway + Supabase)</td>
+            <td>Free tier</td>
+            <td>WhatsApp Cloud API fees per business-initiated template + webhook hosting + Meta verification</td>
+          </tr>
+          <tr>
+            <td><strong>Teacher effort</strong></td>
+            <td>Very low—opens straight inside WhatsApp&rsquo;s in-app browser with one tap, zero password, big mobile buttons.</td>
+            <td>Zero change for teachers—but 100% of the message chasing and editing stays on you.</td>
+            <td>Low for simple commands, clunky for reviewing dense equations, Urdu Nastaliq text, or browsing 10 replacement choices.</td>
+          </tr>
+          <tr>
+            <td><strong>Typo &amp; swap speed</strong></td>
+            <td>Instant—edits trigger immediate re-render of both Review PDF and 2-up Print PDF, updating status to <code>Approved</code>.</td>
+            <td>Fast for you, slow overall (still waiting on WhatsApp back-and-forth screenshots).</td>
+            <td>Great for generating drafts; weak for fine-grained inline editing without opening a web link anyway.</td>
+          </tr>
+          <tr>
+            <td><strong>Error rate</strong></td>
+            <td>Lowest—every change is structured, versioned, and logged. Old versions auto-archive.</td>
+            <td>Medium—easy to miss one reply in a busy WhatsApp thread.</td>
+            <td>Medium—hard to handle voice notes or screenshot replacements (like your H<sub>2</sub>SO<sub>4</sub> photo) reliably in chat.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="pull">
+      Even the best WhatsApp bots still send a web link for visual editing—so building Option A first gives you 90% of the pain relief immediately and becomes the exact review view your future WhatsApp bot will link to.
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="band-inner">
+      <h2>Recommended stack that keeps hosting near $0 and scales cleanly</h2>
+      <div class="cols-3">
+        <div class="col-item">
+          <h3>Data &amp; Auth</h3>
+          <ul>
+            <li><strong>Supabase (Postgres + pgvector):</strong> Stores questions, similarity embeddings, clusters, paper versions, and teacher review tokens.</li>
+            <li><strong>Cloudflare R2 / Drive API:</strong> Archives every finalized Review PDF and 2-up Print PDF into clean <code>IX/</code>, <code>X/</code>, <code>XI/</code>, <code>XII/</code> folders automatically.</li>
+          </ul>
+        </div>
+        <div class="col-item">
+          <h3>Backend &amp; PDF Engine</h3>
+          <ul>
+            <li><strong>Python + FastAPI:</strong> Runs exact/template hashing, multilingual embedding dedup, and paper sampling with cluster exclusion.</li>
+            <li><strong>WeasyPrint + Noto Fonts:</strong> Renders English, math, and Urdu/Sindhi RTL natively with no headless browser crashes.</li>
+            <li><strong>pypdf:</strong> Generates the cut-ready <code>[1|1] [2|2]</code> landscape PDF in under 0.2 seconds.</li>
+          </ul>
+        </div>
+        <div class="col-item">
+          <h3>Frontend &amp; Future Bot</h3>
+          <ul>
+            <li><strong>Next.js or Vite + React:</strong> Mobile-first admin dashboard + tokenized teacher review links (no login friction).</li>
+            <li><strong>WhatsApp Cloud API (Phase 3):</strong> Thin webhook calling the same FastAPI routes to send draft PDFs + review links and deliver final print packets when teachers reply &ldquo;Approved.&rdquo;</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <h2>Three-phase build plan so you stop doing manual formatting before the next module</h2>
+
+    <div class="roadmap-step">
+      <div class="roadmap-phase">Phase 1<br>Week 1&ndash;2</div>
+      <div>
+        <h3>Clean bank + Dynamic 2-page &amp; 2-up PDF engine</h3>
+        <p>
+          Build the Postgres schema, set <code>book_edition_year</code> cutoffs for every STBB subject, and ingest fresh new-book 10-year data through the exact + template + embedding dedup pipeline. Ship the FastAPI renderer using your locked <code>LIFE EDUCATION CENTRE</code> template with WeasyPrint auto-fit and automatic <code>[1|1] [2|2]</code> landscape export. Verify on Science/Maths/Computer/PST first.
+        </p>
+      </div>
+    </div>
+
+    <div class="roadmap-step">
+      <div class="roadmap-phase">Phase 2<br>Week 3&ndash;4</div>
+      <div>
+        <h3>All languages + Signed teacher review links</h3>
+        <p>
+          Add English, Urdu (<code>Noto Nastaliq Urdu</code> RTL), Islamiat, and Sindhi banks with Unicode normalization. Launch mobile-friendly review links (no login) where teachers preview the exact 2-page PDF, swap any flagged question from its non-duplicate chapter pool, edit a typo inline, or upload a replacement photo/text, then click <strong>Approve</strong>. Approval locks the paper and pushes both PDFs into the right Drive folder.
+        </p>
+      </div>
+    </div>
+
+    <div class="roadmap-step">
+      <div class="roadmap-phase">Phase 3<br>Later</div>
+      <div>
+        <h3>WhatsApp Business Cloud API bot</h3>
+        <p>
+          Connect a Meta WhatsApp Business webhook directly to the existing FastAPI endpoints. Teachers trigger a draft right in chat, receive the review PDF plus the Phase 2 edit link inside WhatsApp, and get notified when the final <code>[1|1] [2|2]</code> print batch is queued in Drive—no manual forwarding or chasing ever again.
+        </p>
+      </div>
+    </div>
+  </section>
+
+</main>
+</body>
+</html>

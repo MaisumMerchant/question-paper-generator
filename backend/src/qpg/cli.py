@@ -214,6 +214,10 @@ def cmd_src_chapters(args: argparse.Namespace) -> int:
 def cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
+    from . import settings
+
+    print(f"admin: http://{args.host}:{args.port}/admin?key={settings.admin_key()}")
+    print(f"review links will use {settings.PUBLIC_URL} (set QPG_PUBLIC_URL to the address teachers can reach)")
     uvicorn.run("qpg.api:app", host=args.host, port=args.port, reload=args.reload)
     return 0
 

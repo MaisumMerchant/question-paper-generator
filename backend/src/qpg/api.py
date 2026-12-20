@@ -1,22 +1,34 @@
-"""HTTP API. Every frontend (admin UI, teacher review link, WhatsApp bot) calls these."""
+"""HTTP API and pages. Every frontend (admin dashboard, teacher review link,
+later the WhatsApp bot) calls these same routes.
+
+  /admin                 dashboard page (admin key: ?key=..., then a cookie)
+  /r/<token>             a teacher's review page (signed link, no login)
+  /papers, /questions    admin JSON API (X-Admin-Key header or the cookie)
+  /r/<token>/api/...     the teacher's slice of it, limited to one paper
+"""
 
 from __future__ import annotations
 
+import hmac
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import models, papers
-from .builder import Blueprint
+from . import links, models, papers, settings
+from .builder import Blueprint, candidates
 from .ingest import import_records
-from .models import Paper, Question
+from .models import Paper, Question, ReviewLink
 
-app = FastAPI(title="Question Paper Generator", version="0.1.0")
+WEB_DIR = Path(__file__).resolve().parent / "web"
+ADMIN_COOKIE = "qpg_admin"
+
+app = FastAPI(title="Question Paper Generator", version="0.2.0")
 
 
 def get_db() -> Iterator[Session]:
@@ -27,12 +39,25 @@ def get_db() -> Iterator[Session]:
         db.close()
 
 
+def require_admin(request: Request) -> None:
+    given = request.headers.get("x-admin-key") or request.cookies.get(ADMIN_COOKIE) or ""
+    if not hmac.compare_digest(given, settings.admin_key()):
+        raise HTTPException(401, "admin key required")
+
+
+admin = APIRouter(dependencies=[Depends(require_admin)])
+teacher = APIRouter(prefix="/r/{token}/api")
+
+
+# ---------- shapes ----------
+
 def _question_out(q: Question) -> dict:
     return {
         "id": q.id,
         "class": q.klass,
         "subject": q.subject,
         "chapter": q.chapter,
+        "chapter_title": q.chapter_title,
         "section": q.section,
         "type": q.qtype,
         "marks": q.marks,
@@ -41,24 +66,29 @@ def _question_out(q: Question) -> dict:
         "stem": q.stem,
         "options": q.options,
         "parts": q.parts,
-        "image": q.image,
+        "image": f"/{q.image}" if q.image else None,
         "cluster_id": q.cluster_id,
         "match_kind": q.match_kind,
         "similarity_to_canonical": q.similarity_to_canonical,
         "years_appeared": q.years_appeared,
         "group_tags": q.group_tags,
+        "source": q.source,
         "status": q.status,
     }
 
 
-def _paper_out(p: Paper, warnings: list[str] | None = None) -> dict:
+def _paper_out(db: Session, p: Paper, base: str, warnings: list[str] | None = None) -> dict:
+    """`base` is where this caller reaches the paper's files: /papers/<id> or /r/<token>/api."""
     v = p.latest
+    bp = Blueprint.model_validate(p.blueprint)
     out = {
         "id": p.id,
         "status": p.status,
         "seed": p.seed,
         "blueprint": p.blueprint,
-        "versions": len(p.versions),
+        "created_at": p.created_at.isoformat(),
+        "versions": [{"number": x.number, "note": x.note, "created_at": x.created_at.isoformat()}
+                     for x in p.versions],
         "warnings": warnings or [],
     }
     if v:
@@ -70,9 +100,15 @@ def _paper_out(p: Paper, warnings: list[str] | None = None) -> dict:
             "pages": v.pages,
             "last_page_fill": v.last_page_fill,
             "overflow": v.overflow,
-            "review_pdf": f"/papers/{p.id}/review.pdf",
-            "print_pdf": f"/papers/{p.id}/print.pdf",
+            "review_pdf": f"{base}/review.pdf?v={v.number}",
+            "print_pdf": f"{base}/print.pdf?v={v.number}",
+            "page_images": [f"{base}/pages/{n}.png?v={v.number}" for n in range(1, (v.pages or 0) + 1)],
         }
+        out["sections"] = [
+            {"code": s.code, "title": s.title, "type": s.type,
+             "questions": [_question_out(db.get(Question, i)) for i in v.selection.get(s.code, [])]}
+            for s in bp.sections
+        ]
     return out
 
 
@@ -83,25 +119,242 @@ def _paper(db: Session, paper_id: str) -> Paper:
     return p
 
 
+def _link_out(link: ReviewLink, p: Paper) -> dict:
+    return {"id": link.id, "teacher": link.teacher, "revoked": link.revoked,
+            "created_at": link.created_at.isoformat(), "url": links.url(link),
+            "whatsapp": links.whatsapp_share(link, p)}
+
+
+def _pdf(path: str | None) -> FileResponse:
+    if not path or not Path(path).is_file():
+        raise HTTPException(404, "pdf not rendered")
+    return FileResponse(path, media_type="application/pdf", filename=Path(path).name)
+
+
+def _page(p: Paper, n: int) -> FileResponse:
+    if p.latest is None:
+        raise HTTPException(404, "not rendered")
+    try:
+        return FileResponse(papers.page_image(p.latest, n), media_type="image/png")
+    except IndexError:
+        raise HTTPException(404, "no such page")
+
+
+class _Errors:
+    """Map paper-action errors onto HTTP codes."""
+
+    def __enter__(self) -> None:
+        return None
+
+    def __exit__(self, kind, err, tb) -> bool:
+        if err is None:
+            return False
+        if isinstance(err, papers.Locked):
+            raise HTTPException(409, str(err))
+        if isinstance(err, (KeyError, LookupError, ValueError)):
+            raise HTTPException(422, str(err).strip("'\""))
+        return False
+
+
+# ---------- requests ----------
+
+class SwapRequest(BaseModel):
+    question_id: str
+    replacement_id: str | None = None
+
+
+class EditRequest(BaseModel):
+    question_id: str
+    stem: str | None = None
+    options: list[str] | None = None
+
+
+class OwnQuestion(BaseModel):
+    question_id: str
+    stem: str
+    options: list[str] | None = None
+
+
+class QuestionPatch(BaseModel):
+    stem: str | None = None
+    options: list[str] | None = None
+    status: Literal["approved", "flagged", "rejected"] | None = None
+
+
+class PaperRequest(BaseModel):
+    blueprint: Blueprint
+    seed: int | None = None
+
+
+class LinkRequest(BaseModel):
+    teacher: str
+
+
+# ---------- shared paper actions (admin and teacher) ----------
+
+def _candidates(db: Session, p: Paper, question_id: str, limit: int) -> list[dict]:
+    with _Errors():
+        bp = Blueprint.model_validate(p.blueprint)
+        pool = candidates(db, bp, {k: list(v) for k, v in p.latest.selection.items()}, question_id)
+    return [_question_out(q) for q in pool[:limit]]
+
+
+def _swap(db: Session, p: Paper, req: SwapRequest, by: str) -> None:
+    with _Errors():
+        papers.swap_question(db, p, req.question_id, req.replacement_id, by=by)
+
+
+def _edit(db: Session, p: Paper, req: EditRequest, by: str) -> None:
+    with _Errors():
+        papers.edit_in_paper(db, p, req.question_id, by, stem=req.stem, options=req.options)
+
+
+def _own(db: Session, p: Paper, req: OwnQuestion, by: str) -> None:
+    with _Errors():
+        papers.replace_with_own(db, p, req.question_id, by, req.stem, req.options)
+
+
+async def _image(db: Session, p: Paper, question_id: str, file: UploadFile, by: str) -> None:
+    data = await file.read()
+    with _Errors():
+        papers.image_in_paper(db, p, question_id, data, file.content_type or "", by)
+
+
+def _approve(db: Session, p: Paper, by: str) -> None:
+    with _Errors():
+        papers.approve(db, p, by)
+
+
+# ---------- pages ----------
+
 @app.get("/health")
 def health() -> dict:
     return {"ok": True}
 
 
-@app.post("/questions/import")
+@app.get("/admin")
+def admin_page(key: str | None = None) -> Response:
+    if key is not None:  # remember the key in a cookie, then drop it from the address bar
+        resp = RedirectResponse("/admin", status_code=303)
+        resp.set_cookie(ADMIN_COOKIE, key, httponly=True, samesite="lax", max_age=180 * 24 * 3600)
+        return resp
+    return FileResponse(WEB_DIR / "admin.html")
+
+
+@app.get("/r/{token}")
+def review_page(token: str, db: Session = Depends(get_db)) -> FileResponse:
+    if links.resolve(db, token) is None:
+        return FileResponse(WEB_DIR / "expired.html", status_code=404)
+    return FileResponse(WEB_DIR / "review.html")
+
+
+@app.get("/static/{name}")
+def static(name: str) -> FileResponse:
+    path = WEB_DIR / name
+    if path.suffix not in {".css", ".js"} or path.parent != WEB_DIR or not path.is_file():
+        raise HTTPException(404)
+    return FileResponse(path)
+
+
+@app.get("/images/{name}")
+def image(name: str) -> FileResponse:
+    path = settings.STORAGE_DIR / "images" / name
+    if "/" in name or "\\" in name or not path.is_file():
+        raise HTTPException(404)
+    return FileResponse(path)
+
+
+# ---------- teacher API: one paper, through a signed link ----------
+
+def _link(token: str, db: Session = Depends(get_db)) -> ReviewLink:
+    link = links.resolve(db, token)
+    if link is None:
+        raise HTTPException(404, "this review link is not valid any more")
+    return link
+
+
+@teacher.get("")
+def t_paper(token: str, link: ReviewLink = Depends(_link), db: Session = Depends(get_db)) -> dict:
+    out = _paper_out(db, _paper(db, link.paper_id), f"/r/{token}/api")
+    out["teacher"] = link.teacher
+    return out
+
+
+@teacher.get("/candidates/{question_id}")
+def t_candidates(question_id: str, limit: int = 30, link: ReviewLink = Depends(_link),
+                 db: Session = Depends(get_db)) -> list[dict]:
+    return _candidates(db, _paper(db, link.paper_id), question_id, limit)
+
+
+@teacher.post("/swap")
+def t_swap(token: str, req: SwapRequest, link: ReviewLink = Depends(_link), db: Session = Depends(get_db)) -> dict:
+    p = _paper(db, link.paper_id)
+    _swap(db, p, req, link.teacher)
+    return t_paper(token, link, db)
+
+
+@teacher.post("/edit")
+def t_edit(token: str, req: EditRequest, link: ReviewLink = Depends(_link), db: Session = Depends(get_db)) -> dict:
+    p = _paper(db, link.paper_id)
+    _edit(db, p, req, link.teacher)
+    return t_paper(token, link, db)
+
+
+@teacher.post("/own")
+def t_own(token: str, req: OwnQuestion, link: ReviewLink = Depends(_link), db: Session = Depends(get_db)) -> dict:
+    p = _paper(db, link.paper_id)
+    _own(db, p, req, link.teacher)
+    return t_paper(token, link, db)
+
+
+@teacher.post("/image")
+async def t_image(token: str, question_id: str = Form(...), file: UploadFile = File(...),
+                  link: ReviewLink = Depends(_link), db: Session = Depends(get_db)) -> dict:
+    p = _paper(db, link.paper_id)
+    await _image(db, p, question_id, file, link.teacher)
+    return t_paper(token, link, db)
+
+
+@teacher.post("/approve")
+def t_approve(token: str, link: ReviewLink = Depends(_link), db: Session = Depends(get_db)) -> dict:
+    _approve(db, _paper(db, link.paper_id), link.teacher)
+    return t_paper(token, link, db)
+
+
+@teacher.get("/review.pdf")
+def t_review_pdf(link: ReviewLink = Depends(_link), db: Session = Depends(get_db)) -> FileResponse:
+    v = _paper(db, link.paper_id).latest
+    return _pdf(v.review_pdf if v else None)
+
+
+@teacher.get("/print.pdf")
+def t_print_pdf(link: ReviewLink = Depends(_link), db: Session = Depends(get_db)) -> FileResponse:
+    v = _paper(db, link.paper_id).latest
+    return _pdf(v.print_pdf if v else None)
+
+
+@teacher.get("/pages/{n}.png")
+def t_page(n: int, link: ReviewLink = Depends(_link), db: Session = Depends(get_db)) -> FileResponse:
+    return _page(_paper(db, link.paper_id), n)
+
+
+# ---------- admin API ----------
+
+@admin.post("/questions/import")
 def import_questions(records: list[dict], db: Session = Depends(get_db)) -> dict:
     return import_records(db, records).as_dict()
 
 
-@app.get("/questions")
+@admin.get("/questions")
 def list_questions(
     klass: str | None = None,
     subject: str | None = None,
     chapter: int | None = None,
     status: str | None = "approved",
     limit: int = 200,
+    offset: int = 0,
     db: Session = Depends(get_db),
-) -> list[dict]:
+) -> dict:
     stmt = select(Question)
     if klass:
         stmt = stmt.where(Question.klass == klass)
@@ -111,10 +364,13 @@ def list_questions(
         stmt = stmt.where(Question.chapter == chapter)
     if status:
         stmt = stmt.where(Question.status == status)
-    return [_question_out(q) for q in db.scalars(stmt.order_by(Question.id).limit(limit))]
+    total = db.scalar(select(func.count()).select_from(stmt.subquery()))
+    rows = db.scalars(stmt.order_by(Question.klass, Question.subject, Question.chapter, Question.id)
+                      .offset(offset).limit(limit))
+    return {"total": total, "items": [_question_out(q) for q in rows]}
 
 
-@app.get("/questions/stats")
+@admin.get("/questions/stats")
 def question_stats(db: Session = Depends(get_db)) -> list[dict]:
     rows = db.execute(
         select(Question.klass, Question.subject, Question.qtype, Question.status, func.count())
@@ -124,81 +380,158 @@ def question_stats(db: Session = Depends(get_db)) -> list[dict]:
     return [{"class": k, "subject": s, "type": t, "status": st, "count": n} for k, s, t, st, n in rows]
 
 
-class QuestionEdit(BaseModel):
-    stem: str | None = None
-    options: list[str] | None = None
-    status: str | None = None
+@admin.get("/catalog")
+def catalog(db: Session = Depends(get_db)) -> dict:
+    """What a paper can be built from: class -> subject -> chapters, with
+    approved question counts per type."""
+    rows = db.execute(
+        select(Question.klass, Question.subject, Question.chapter, func.max(Question.chapter_title),
+               Question.qtype, func.count())
+        .where(Question.status == "approved")
+        .group_by(Question.klass, Question.subject, Question.chapter, Question.qtype)
+    ).all()
+    out: dict = {}
+    for k, s, ch, title, t, n in rows:
+        chapters = out.setdefault(k, {}).setdefault(s, {})
+        c = chapters.setdefault(ch, {"number": ch, "title": title, "mcq": 0, "short": 0, "long": 0})
+        c["title"] = c["title"] or title
+        c[t] = n
+    return {k: {s: sorted(chs.values(), key=lambda c: c["number"]) for s, chs in subs.items()}
+            for k, subs in out.items()}
 
 
-@app.patch("/questions/{question_id}")
-def edit_question(question_id: str, edit: QuestionEdit, db: Session = Depends(get_db)) -> dict:
-    """Typo fixes. Hashes are left alone so the fixed text still matches its source."""
+@admin.patch("/questions/{question_id}")
+def edit_question(question_id: str, edit: QuestionPatch, db: Session = Depends(get_db)) -> dict:
     q = db.get(Question, question_id)
     if q is None:
         raise HTTPException(404, "question not found")
-    for k, v in edit.model_dump(exclude_none=True).items():
-        setattr(q, k, v)
-    db.commit()
+    with _Errors():
+        papers.edit_question(db, q, "admin", stem=edit.stem, options=edit.options, status=edit.status)
     return _question_out(q)
 
 
-class PaperRequest(BaseModel):
-    blueprint: Blueprint
-    seed: int | None = None
+@admin.post("/questions/{question_id}/image")
+async def question_image(question_id: str, file: UploadFile = File(...), db: Session = Depends(get_db)) -> dict:
+    q = db.get(Question, question_id)
+    if q is None:
+        raise HTTPException(404, "question not found")
+    data = await file.read()
+    with _Errors():
+        papers.save_image(db, q, data, file.content_type or "", "admin")
+    return _question_out(q)
 
 
-@app.post("/papers")
+@admin.get("/papers")
+def list_papers(db: Session = Depends(get_db)) -> list[dict]:
+    out = []
+    for p in db.scalars(select(Paper).order_by(Paper.created_at.desc()).limit(200)):
+        h = p.blueprint["header"]
+        v = p.latest
+        out.append({"id": p.id, "status": p.status, "class": h["class"], "subject": h["subject"],
+                    "module": h.get("module"), "created_at": p.created_at.isoformat(),
+                    "versions": len(p.versions), "pages": v.pages if v else None,
+                    "overflow": v.overflow if v else None})
+    return out
+
+
+@admin.post("/papers")
 def create_paper(req: PaperRequest, db: Session = Depends(get_db)) -> dict:
-    paper, warnings = papers.create(db, req.blueprint, req.seed)
-    return _paper_out(paper, warnings)
+    with _Errors():
+        paper, warnings = papers.create(db, req.blueprint, req.seed)
+    return _paper_out(db, paper, f"/papers/{paper.id}", warnings)
 
 
-@app.get("/papers/{paper_id}")
+@admin.get("/papers/{paper_id}")
 def get_paper(paper_id: str, db: Session = Depends(get_db)) -> dict:
-    return _paper_out(_paper(db, paper_id))
+    return _paper_out(db, _paper(db, paper_id), f"/papers/{paper_id}")
 
 
-class SwapRequest(BaseModel):
-    question_id: str
+@admin.get("/papers/{paper_id}/candidates/{question_id}")
+def paper_candidates(paper_id: str, question_id: str, limit: int = 30, db: Session = Depends(get_db)) -> list[dict]:
+    return _candidates(db, _paper(db, paper_id), question_id, limit)
 
 
-@app.post("/papers/{paper_id}/swap")
+@admin.post("/papers/{paper_id}/swap")
 def swap_question(paper_id: str, req: SwapRequest, db: Session = Depends(get_db)) -> dict:
     p = _paper(db, paper_id)
-    try:
-        papers.swap_question(db, p, req.question_id)
-    except PermissionError as e:
-        raise HTTPException(409, str(e))
-    except (KeyError, LookupError) as e:
-        raise HTTPException(422, str(e))
-    return _paper_out(p)
+    _swap(db, p, req, "admin")
+    return get_paper(paper_id, db)
 
 
-@app.post("/papers/{paper_id}/render")
-def rerender_paper(paper_id: str, db: Session = Depends(get_db)) -> dict:
+@admin.post("/papers/{paper_id}/edit")
+def edit_in_paper(paper_id: str, req: EditRequest, db: Session = Depends(get_db)) -> dict:
     p = _paper(db, paper_id)
-    papers.rerender(db, p)
-    return _paper_out(p)
+    _edit(db, p, req, "admin")
+    return get_paper(paper_id, db)
 
 
-@app.post("/papers/{paper_id}/approve")
+@admin.post("/papers/{paper_id}/own")
+def own_question(paper_id: str, req: OwnQuestion, db: Session = Depends(get_db)) -> dict:
+    p = _paper(db, paper_id)
+    _own(db, p, req, "admin")
+    return get_paper(paper_id, db)
+
+
+@admin.post("/papers/{paper_id}/image")
+async def paper_image(paper_id: str, question_id: str = Form(...), file: UploadFile = File(...),
+                      db: Session = Depends(get_db)) -> dict:
+    p = _paper(db, paper_id)
+    await _image(db, p, question_id, file, "admin")
+    return get_paper(paper_id, db)
+
+
+@admin.post("/papers/{paper_id}/render")
+def rerender_paper(paper_id: str, db: Session = Depends(get_db)) -> dict:
+    with _Errors():
+        papers.rerender(db, _paper(db, paper_id))
+    return get_paper(paper_id, db)
+
+
+@admin.post("/papers/{paper_id}/approve")
 def approve_paper(paper_id: str, db: Session = Depends(get_db)) -> dict:
-    return _paper_out(papers.approve(db, _paper(db, paper_id)))
+    _approve(db, _paper(db, paper_id), "admin")
+    return get_paper(paper_id, db)
 
 
-def _pdf(path: str | None) -> FileResponse:
-    if not path or not Path(path).is_file():
-        raise HTTPException(404, "pdf not rendered")
-    return FileResponse(path, media_type="application/pdf", filename=Path(path).name)
-
-
-@app.get("/papers/{paper_id}/review.pdf")
+@admin.get("/papers/{paper_id}/review.pdf")
 def review_pdf(paper_id: str, db: Session = Depends(get_db)) -> FileResponse:
     v = _paper(db, paper_id).latest
     return _pdf(v.review_pdf if v else None)
 
 
-@app.get("/papers/{paper_id}/print.pdf")
+@admin.get("/papers/{paper_id}/print.pdf")
 def print_pdf(paper_id: str, db: Session = Depends(get_db)) -> FileResponse:
     v = _paper(db, paper_id).latest
     return _pdf(v.print_pdf if v else None)
+
+
+@admin.get("/papers/{paper_id}/pages/{n}.png")
+def paper_page(paper_id: str, n: int, db: Session = Depends(get_db)) -> FileResponse:
+    return _page(_paper(db, paper_id), n)
+
+
+@admin.get("/papers/{paper_id}/links")
+def paper_links(paper_id: str, db: Session = Depends(get_db)) -> list[dict]:
+    p = _paper(db, paper_id)
+    rows = db.scalars(select(ReviewLink).where(ReviewLink.paper_id == paper_id).order_by(ReviewLink.created_at))
+    return [_link_out(link, p) for link in rows]
+
+
+@admin.post("/papers/{paper_id}/links")
+def create_link(paper_id: str, req: LinkRequest, db: Session = Depends(get_db)) -> dict:
+    p = _paper(db, paper_id)
+    return _link_out(links.create(db, p, req.teacher), p)
+
+
+@admin.delete("/links/{link_id}")
+def revoke_link(link_id: str, db: Session = Depends(get_db)) -> dict:
+    link = db.get(ReviewLink, link_id)
+    if link is None:
+        raise HTTPException(404, "link not found")
+    link.revoked = True
+    db.commit()
+    return _link_out(link, _paper(db, link.paper_id))
+
+
+app.include_router(admin)
+app.include_router(teacher)

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Review paper</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div id="busy"></div>
+<main>
+  <div class="muted" id="hello"></div>
+  <div id="paper"><p class="muted">Loading the paper…</p></div>
+</main>
+<script src="/static/paper.js"></script>
+<script>
+  const token = location.pathname.split("/").filter(Boolean)[1];
+  const view = new PaperView(document.getElementById("paper"), `/r/${token}/api`);
+  view.load().then(p => {
+    document.getElementById("hello").textContent = `Reviewing as ${p.teacher}`;
+    document.title = `Review: ${p.blueprint.header.class} ${p.blueprint.header.subject}`;
+  }).catch(e => {
+    document.getElementById("paper").innerHTML = `<div class="banner bad">${esc(e.message)}</div>`;
+  });
+</script>
+</body>
+</html>

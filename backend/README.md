@@ -18,7 +18,7 @@ The Python service behind the exam paper pipeline: clean question bank, duplicat
 ```
 uv run qpg import questions.json [more.json ...]   # into the bank: cutoff + dedup
 uv run qpg build examples/blueprint-xi-physics.yaml [--seed 42]
-uv run qpg serve [--reload]                        # API on http://127.0.0.1:8000/docs
+uv run qpg serve [--reload]                        # prints the admin dashboard address with its key
 ```
 
 ## Settings (environment variables)
@@ -29,6 +29,10 @@ uv run qpg serve [--reload]                        # API on http://127.0.0.1:800
 | `QPG_STORAGE_DIR` | `backend/storage` | Rendered PDFs, and question images (`image` paths are relative to it) |
 | `QPG_EDITIONS_FILE` | `config/subject_editions.yaml` | New-book cutoff year (per subject if needed) |
 | `QPG_GTK_BIN` | `C:\msys64\ucrt64\bin` | Pango DLLs on Windows |
+| `QPG_PUBLIC_URL` | `http://127.0.0.1:8000` | Address teachers open; review links are built on it |
+| `QPG_ARCHIVE_DIR` | `storage/approved` | Approved papers' final PDFs, in class folders. A Google Drive for Desktop folder archives straight into Drive |
+| `QPG_ADMIN_KEY` | generated in `storage/admin-key.txt` | Unlocks the dashboard and admin API |
+| `QPG_SECRET` | generated in `storage/link-secret.txt` | Signs review links; changing it invalidates every link |
 
 ## How it works
 
@@ -55,20 +59,43 @@ uv run qpg serve [--reload]                        # API on http://127.0.0.1:800
 
 Every render is a new `PaperVersion`, with both PDFs stored under `storage/papers/<class>/`.
 
+## Dashboard and review links
+
+- `/admin` is the dashboard. Open the address `qpg serve` prints once; the key is then kept in a cookie.
+  - **Build:** pick class, subject, module, chapters and counts.
+  - **Papers:** each paper's pages, PDFs and history. Create a review link per teacher, then "Send on WhatsApp" opens WhatsApp with the message ready.
+  - **Flagged:** approve, edit, attach a figure or reject questions held out of papers.
+- `/r/<link>` is a teacher's page: no login, made for phones.
+  - It shows the paper's pages as images.
+  - Per question: swap (choose from same-chapter questions that duplicate nothing in the paper, or "pick one for me"), fix a typo, write their own question, or add a photo. Then approve.
+- Every change re-renders both PDFs as a new version, noted with who made it. Text, status and figure edits to bank questions are logged in `question_edits`.
+  - Typo fixes keep the question's original hashes, so re-importing the source merges into the fixed row instead of bringing the typo back.
+- Approval locks the paper and copies its final PDFs to `QPG_ARCHIVE_DIR/<class>/`.
+- A link is signed and can be revoked. It can't reach anything but its own paper.
+
 ## API
+
+Admin routes need the `X-Admin-Key` header, or the dashboard's cookie.
 
 | Method | Path | |
 |---|---|---|
 | POST | `/questions/import` | list of question records → import report |
-| GET | `/questions` | filter by `klass`, `subject`, `chapter`, `status` |
+| GET | `/questions` | filter by `klass`, `subject`, `chapter`, `status`; `limit`, `offset` → `{total, items}` |
 | GET | `/questions/stats` | counts per class / subject / type / status |
-| PATCH | `/questions/{id}` | typo fix (`stem`, `options`, `status`) |
-| POST | `/papers` | `{blueprint, seed?}` → build + render |
-| GET | `/papers/{id}` | latest version, fit details, selection |
-| POST | `/papers/{id}/swap` | `{question_id}` → new version |
-| POST | `/papers/{id}/render` | re-render (after a typo fix) |
-| POST | `/papers/{id}/approve` | lock the paper |
-| GET | `/papers/{id}/review.pdf`, `/papers/{id}/print.pdf` | latest PDFs |
+| GET | `/catalog` | class → subject → chapters with approved counts per type |
+| PATCH | `/questions/{id}` | fix `stem` / `options`, set `status` (approved, flagged, rejected) |
+| POST | `/questions/{id}/image` | attach a figure (multipart `file`) |
+| GET, POST | `/papers` | list; `{blueprint, seed?}` → build + render |
+| GET | `/papers/{id}` | versions, fit details, sections with question text |
+| GET | `/papers/{id}/candidates/{qid}` | possible replacements, same chapter first |
+| POST | `/papers/{id}/swap` | `{question_id, replacement_id?}` → new version |
+| POST | `/papers/{id}/edit`, `/own`, `/image` | fix a question, put in your own, attach a figure → new version |
+| POST | `/papers/{id}/render`, `/approve` | re-render; lock and archive |
+| GET | `/papers/{id}/review.pdf`, `/print.pdf`, `/pages/{n}.png` | latest PDFs and page images |
+| GET, POST | `/papers/{id}/links` | review links; `{teacher}` → link with its WhatsApp share URL |
+| DELETE | `/links/{id}` | revoke a link |
+
+A review link reaches the same paper actions at `/r/<link>/api` (`/candidates/{qid}`, `/swap`, `/edit`, `/own`, `/image`, `/approve`, PDFs, pages), and nothing else.
 
 ## Getting questions in (`qpg sources`)
 
@@ -103,4 +130,5 @@ Results go to `data/extracted/<key>/pNNNN.json` (and `cNNNN.json` for a book's c
 
 ## Not built yet
 
-- Postgres + pgvector embeddings, Drive/R2 archiving, teacher review links (Phase 2), WhatsApp bot (Phase 3).
+- Hosting so teachers can reach the links, Urdu / Islamiat / Sindhi banks, and the WhatsApp bot (Phase 3). See [docs/plan.md](../docs/plan.md).
+- pgvector embeddings in place of character n-grams (optional).
