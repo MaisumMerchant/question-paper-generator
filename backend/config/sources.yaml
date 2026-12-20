@@ -1,0 +1,56 @@
+# Where questions come from. `qpg sources download` fetches everything listed.
+#
+# past_papers: chapter-wise 10-year compilations (scanned). Only rows from
+#   min_year onward are kept.
+# stbb_books: English-medium textbooks from ebooks.stbb.edu.pk (scanned).
+#   Only the end-of-chapter exercises are extracted. Book questions are
+#   new-syllabus by definition, so they skip the year cutoff.
+
+min_year: 2022
+
+past_papers:
+  - key: past-IX
+    class: IX
+    title: IX Science chapter-wise 10 year
+    drive_id: 1ffbuV0oOro5DH2GokfQqVF8e_Sex-txG
+  - key: past-X
+    class: X
+    title: X Science chapter-wise 10 year
+    drive_id: 1mY_UpOWZwc7OleZuNyNdN8aejPd1WVuQ
+  - key: past-XI
+    class: XI
+    title: XI Science 10 year
+    drive_id: 1928JFeSnDB3pUfunKynyItz4B-nXAAmr
+  - key: past-XII
+    class: XII
+    title: XII Science chapter-wise 10 year
+    drive_id: 1d1LFcnL-7VX0Hx4P12tDuymvgIm5jFP5
+
+# English-medium books listed on ebooks.stbb.edu.pk (book.php?id=N).
+# Islamiyat (English) and Religious Studies are left out on purpose.
+stbb_books:
+  - { key: book-IX-Physics,    class: IX,  subject: Physics,   stbb_id: 174 }
+  - { key: book-IX-Chemistry,  class: IX,  subject: Chemistry, stbb_id: 195 }
+  - { key: book-IX-Biology,    class: IX,  subject: Biology,   stbb_id: 117 }
+  - { key: book-IX-Computer,   class: IX,  subject: Computer,  stbb_id: 121 }
+  - { key: book-IX-Maths,      class: IX,  subject: Maths,     stbb_id: 180 }
+  - { key: book-IX-English,    class: IX,  subject: English,   stbb_id: 147 }
+  - { key: book-X-Physics,     class: X,   subject: Physics,   stbb_id: 202 }
+  - { key: book-X-Chemistry,   class: X,   subject: Chemistry, stbb_id: 198 }
+  - { key: book-X-Biology,     class: X,   subject: Biology,   stbb_id: 188 }
+  - { key: book-X-Computer,    class: X,   subject: Computer,  stbb_id: 204 }
+  - { key: book-X-Maths,       class: X,   subject: Maths,     stbb_id: 205 }
+  - { key: book-X-PST,         class: X,   subject: PST,       stbb_id: 235 }
+  - { key: book-X-English,     class: X,   subject: English,   stbb_id: 201 }
+  - { key: book-XI-Physics,    class: XI,  subject: Physics,   stbb_id: 221 }
+  - { key: book-XI-Chemistry,  class: XI,  subject: Chemistry, stbb_id: 206 }
+  - { key: book-XI-Biology,    class: XI,  subject: Biology,   stbb_id: 219 }
+  - { key: book-XI-Computer,   class: XI,  subject: Computer,  stbb_id: 324 }
+  - { key: book-XI-Maths,      class: XI,  subject: Maths,     stbb_id: 207 }
+  - { key: book-XI-English,    class: XI,  subject: English,   stbb_id: 203 }
+  - { key: book-XII-Physics,   class: XII, subject: Physics,   stbb_id: 215 }
+  - { key: book-XII-Chemistry, class: XII, subject: Chemistry, stbb_id: 218 }
+  - { key: book-XII-Biology,   class: XII, subject: Biology,   stbb_id: 228 }
+  - { key: book-XII-Computer,  class: XII, subject: Computer,  stbb_id: 326 }
+  - { key: book-XII-Maths,     class: XII, subject: Maths,     stbb_id: 225 }
+  - { key: book-XII-English,   class: XII, subject: English,   stbb_id: 327 }

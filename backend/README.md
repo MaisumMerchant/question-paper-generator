@@ -70,7 +70,29 @@ Every render is a new `PaperVersion`, with both PDFs stored under `storage/paper
 | POST | `/papers/{id}/approve` | lock the paper |
 | GET | `/papers/{id}/review.pdf`, `/papers/{id}/print.pdf` | latest PDFs |
 
+## Getting questions in (`qpg sources`)
+
+Sources are listed in [config/sources.yaml](config/sources.yaml): the four chapter-wise 10-year past-paper compilations (Google Drive) and the English-medium STBB books (`ebooks.stbb.edu.pk`). All of them are scans, so pages are read by Claude vision (`claude-opus-5-5`) into structured JSON.
+
+```
+uv run qpg sources download                 # PDFs into data/raw/ (books are ~200 MB each)
+uv run qpg sources extract past-XI --pages 1-5   # pilot: direct calls, prints tokens and $/page
+uv run qpg sources batch past- book-        # everything else via the Batches API (half price)
+uv run qpg sources collect                  # save results once batches end (usually < 1 hour)
+uv run qpg sources assemble --import        # build records, then import (cutoff + dedup)
+uv run qpg sources status                   # pages and extraction progress
+```
+
+Needs Anthropic credentials: `ant auth login`, or set `ANTHROPIC_API_KEY`.
+
+- **Past papers**: every table row becomes one question per sub-question or "OR" alternative, with its year. Subject (running header), chapter and section headings carry forward across pages, and a row cut off at a page break is stitched back together. Only rows from `min_year` (2022) onward are kept.
+- **Books**: only the end-of-chapter exercises. MCQs go to section A, short and numerical questions to B, long questions to C. They count as new-syllabus and skip the year cutoff.
+- Questions that depend on a figure are imported as `flagged` and stay out of papers until an image is attached.
+- Marks are placeholders (A 1, B 4, C 10); blueprints set the printed marks.
+- Results per page are kept in `data/extracted/`, so reruns only pay for missing pages. `data/` is not committed.
+
+STBB's e-book portal shows no edition year, so the cutoff years in `subject_editions.yaml` are policy, not scraped.
+
 ## Not built yet
 
-- **Source ingestion**: getting question records out of STBB books and past papers. STBB's e-book portal (`ebooks.stbb.edu.pk`) shows no edition year, and its download links are tokenized and expire, so the cutoff years are policy, not scraped.
 - Postgres + pgvector embeddings, Drive/R2 archiving, teacher review links (Phase 2), WhatsApp bot (Phase 3).

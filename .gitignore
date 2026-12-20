@@ -5,3 +5,4 @@ __pycache__/
 backend/qpg.db
 backend/storage/
 *.log
+backend/data/

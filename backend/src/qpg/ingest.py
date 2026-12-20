@@ -46,6 +46,8 @@ class QuestionIn(BaseModel):
     group_tags: list[str] = Field(default_factory=list)
     source: str | None = None
     verified_new_syllabus: bool = False
+    # e.g. the question depends on a figure that has not been attached yet
+    needs_review: bool = False
 
     model_config = {"populate_by_name": True}
 
@@ -62,6 +64,7 @@ class ImportReport:
     merged: int = 0  # exact / near-exact duplicates folded into an existing row
     clustered: int = 0  # stored, but joined an existing cluster
     quarantined: int = 0
+    flagged: int = 0
     errors: list[str] = field(default_factory=list)
     kinds: Counter = field(default_factory=Counter)
     details: list[dict] = field(default_factory=list)
@@ -72,6 +75,7 @@ class ImportReport:
             "merged": self.merged,
             "clustered": self.clustered,
             "quarantined": self.quarantined,
+            "flagged": self.flagged,
             "by_match": dict(self.kinds),
             "errors": self.errors,
             "details": self.details,
@@ -146,6 +150,8 @@ class Importer:
 
         qid = q.id or f"{q.klass}-{_slug(q.subject)}-ch{q.chapter}-{q.section}-{fp.exact_hash[:8]}".lower()
         status = self._status(q, q.years_appeared, q.verified_new_syllabus, q.book_edition_year)
+        if status == "approved" and q.needs_review:
+            status = "flagged"
         row = Question(
             id=qid,
             klass=q.klass,
@@ -183,6 +189,8 @@ class Importer:
         report.added += 1
         if status == "quarantined":
             report.quarantined += 1
+        elif status == "flagged":
+            report.flagged += 1
         report.details.append(
             {"kind": match.kind, "score": round(match.score, 3), "id": qid, "cluster": cluster_id, "status": status}
         )

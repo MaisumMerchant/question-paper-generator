@@ -52,6 +52,126 @@ def cmd_build(args: argparse.Namespace) -> int:
     return 0
 
 
+def _sources(args: argparse.Namespace):
+    from .sources import registry
+
+    reg = registry.load()
+    return reg, reg.select(args.sources)
+
+
+def cmd_src_download(args: argparse.Namespace) -> int:
+    from .sources import registry
+
+    _, srcs = _sources(args)
+    failed = 0
+    for s in srcs:
+        try:
+            p = registry.download(s, force=args.force)
+            print(f"{s.key}: {p.stat().st_size / 1e6:.0f} MB")
+        except Exception as e:  # keep going; report at the end
+            failed += 1
+            print(f"{s.key}: FAILED {e}")
+    return 1 if failed else 0
+
+
+def cmd_src_status(args: argparse.Namespace) -> int:
+    from .sources import pages
+
+    _, srcs = _sources(args)
+    for s in srcs:
+        if not s.pdf.exists():
+            print(f"{s.key:22} not downloaded")
+            continue
+        total = pages.page_count(s.pdf)
+        done = len(list(s.extracted_dir.glob("p*.json"))) if s.extracted_dir.exists() else 0
+        print(f"{s.key:22} {total:4} pages, {done:4} extracted")
+    return 0
+
+
+def _page_selection(args, srcs):
+    from .sources import pages
+
+    out = []
+    for s in srcs:
+        if not s.pdf.exists():
+            raise SystemExit(f"{s.key} is not downloaded; run: qpg sources download {s.key}")
+        out.append((s, pages.parse_range(args.pages, pages.page_count(s.pdf))))
+    return out
+
+
+def cmd_src_extract(args: argparse.Namespace) -> int:
+    from .sources import extract
+
+    total = extract.Usage()
+    for s, numbers in _page_selection(args, _sources(args)[1]):
+        u = extract.run_pages(s, numbers, force=args.force)
+        total.pages += u.pages
+        total.input_tokens += u.input_tokens
+        total.output_tokens += u.output_tokens
+        total.errors += u.errors
+    print(total.summary())
+    for e in total.errors:
+        print("  !", e)
+    return 1 if total.errors else 0
+
+
+def cmd_src_batch(args: argparse.Namespace) -> int:
+    from .sources import extract
+
+    ids = extract.submit_batch(_page_selection(args, _sources(args)[1]), force=args.force)
+    print("batches:", ", ".join(ids) or "nothing to do")
+    print("when done (usually within an hour): qpg sources collect")
+    return 0
+
+
+def cmd_src_collect(args: argparse.Namespace) -> int:
+    from .sources import extract, registry
+
+    reg = registry.load()
+    pending = [b for b, v in extract._load_batches().items() if v.get("status") != "collected"]
+    ids = args.batch_ids or pending
+    if not ids:
+        print("no batches waiting")
+    status = 0
+    for bid in ids:
+        try:
+            u = extract.collect_batch(bid, reg.sources)
+        except RuntimeError as e:
+            print(e)
+            status = 1
+            continue
+        print(f"{bid}: {u.pages} pages, ${u.cost(batch=True):.2f}, {len(u.errors)} error(s)")
+        for e in u.errors[:20]:
+            print("  !", e)
+    return status
+
+
+def cmd_src_assemble(args: argparse.Namespace) -> int:
+    from .ingest import import_records
+    from .sources import assemble, pages, registry
+
+    reg, srcs = _sources(args)
+    out_dir = registry.DATA_DIR / "records"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for s in srcs:
+        if not s.extracted_dir.exists():
+            print(f"{s.key}: nothing extracted yet")
+            continue
+        total = pages.page_count(s.pdf)
+        rep = assemble.past_paper(s, total, reg.min_year) if s.kind == "past_paper" else assemble.book(s, total)
+        path = out_dir / f"{s.key}.json"
+        path.write_text(json.dumps(rep.records, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"{s.key}: {rep.summary()}\n  -> {path}")
+        if args.do_import:
+            with models.session() as db:
+                r = import_records(db, rep.records).as_dict()
+            print(f"  imported: added {r['added']}, merged {r['merged']}, clustered {r['clustered']}, "
+                  f"flagged {r['flagged']}, quarantined {r['quarantined']}, errors {len(r['errors'])}")
+            for e in r["errors"][:10]:
+                print("  !", e)
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
@@ -71,6 +191,38 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("blueprint")
     s.add_argument("--seed", type=int)
     s.set_defaults(fn=cmd_build)
+
+    src = sub.add_parser("sources", help="download and extract question sources (config/sources.yaml)")
+    ssub = src.add_subparsers(dest="src_cmd", required=True)
+
+    def with_sources(parser):
+        parser.add_argument("sources", nargs="*", help="source keys or prefixes (e.g. past-XI, book-XI); default all")
+        return parser
+
+    s = with_sources(ssub.add_parser("download", help="download source PDFs"))
+    s.add_argument("--force", action="store_true")
+    s.set_defaults(fn=cmd_src_download)
+
+    s = with_sources(ssub.add_parser("status", help="pages and extraction progress per source"))
+    s.set_defaults(fn=cmd_src_status)
+
+    s = with_sources(ssub.add_parser("extract", help="extract pages now with direct API calls (full price; for pilots)"))
+    s.add_argument("--pages", help="e.g. 1-5,9 (default: all pages)")
+    s.add_argument("--force", action="store_true", help="redo pages already extracted")
+    s.set_defaults(fn=cmd_src_extract)
+
+    s = with_sources(ssub.add_parser("batch", help="queue pages on the Batches API (half price)"))
+    s.add_argument("--pages", help="e.g. 1-5,9 (default: all pages)")
+    s.add_argument("--force", action="store_true", help="redo pages already extracted")
+    s.set_defaults(fn=cmd_src_batch)
+
+    s = ssub.add_parser("collect", help="save results of finished batches")
+    s.add_argument("batch_ids", nargs="*")
+    s.set_defaults(fn=cmd_src_collect)
+
+    s = with_sources(ssub.add_parser("assemble", help="build question records from extracted pages"))
+    s.add_argument("--import", dest="do_import", action="store_true", help="also import into the bank")
+    s.set_defaults(fn=cmd_src_assemble)
 
     s = sub.add_parser("serve", help="run the API")
     s.add_argument("--host", default="127.0.0.1")
