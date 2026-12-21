@@ -1,7 +1,8 @@
 """Render a paper to the review PDF (A4 portrait) and the 2-up print PDF.
 
 Auto-fit: try font sizes from MAX_PT down to MIN_PT and keep the largest one
-whose layout fits `target_pages`. Questions are atomic (never split), but no
+whose layout fits `target_pages`; if the last page is still well short of full,
+widen the space between questions (up to a limit) so the paper fills its pages. Questions are atomic (never split), but no
 page break is forced between sections, so Section B starts on Page 1 whenever
 there is room. If even MIN_PT overflows, the paper is rendered at MIN_PT on as
 many pages as it needs and flagged `overflow`.
@@ -18,7 +19,8 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 
 from .. import settings
-from ..builder import Blueprint
+from ..builder import Blueprint, marks_each
+from ..wording import LABELS, header_lines, labels, num, question_number, section_instruction, section_title
 from ..models import Question
 from ..normalize import RTL_LANGUAGES
 from .impose import impose_2up
@@ -29,37 +31,16 @@ import weasyprint  # noqa: E402  (needs the DLL path set first on Windows)
 HERE = Path(__file__).resolve().parent
 FONTS_DIR = HERE / "fonts"
 
-MAX_PT = 11.8
+MAX_PT = 14.0
 MIN_PT = 10.0
+BASE_PT = 11.8  # spacing is tuned at this size and scales with the font
+GAP_SCALES = [1.0, 1.4, 1.8, 2.3, 2.9, 3.6]  # more space between questions when a paper is short
+FILL_TARGET = 0.9
 STEP_PT = 0.2
 FONT_SIZES = [round(MAX_PT - i * STEP_PT, 1) for i in range(int(round((MAX_PT - MIN_PT) / STEP_PT)) + 1)]
 
 LATIN_LABELS = ["(a)", "(b)", "(c)", "(d)", "(e)", "(f)"]
 URDU_LABELS = ["(الف)", "(ب)", "(ج)", "(د)", "(ہ)", "(و)"]
-
-# Header and numbering words per paper language. The institute name stays as written.
-LABELS = {
-    "en": {"module": "MODULE # {n}", "class": "CLASS {k} {s}", "marks": "Total Marks:", "time": "Total time:",
-           "q": "Q.{n}", "classes": {}, "subjects": {}},
-    "ur": {"module": "ماڈیول نمبر {n}", "class": "جماعت {k} — {s}", "marks": "کل نمبر:", "time": "کل وقت:",
-           "q": "سوال {n}:", "classes": {"IX": "نہم", "X": "دہم", "XI": "یازدہم", "XII": "دوازدہم"},
-           "subjects": {"Urdu": "اردو", "Islamiat": "اسلامیات", "PST": "مطالعۂ پاکستان"}},
-    "sd": {"module": "ماڊيول نمبر {n}", "class": "ڪلاس {k} — {s}", "marks": "ڪل مارڪون:", "time": "ڪل وقت:",
-           "q": "سوال {n}:", "classes": {"IX": "نائين", "X": "ڏهين", "XI": "يارهين", "XII": "ٻارهين"},
-           "subjects": {"Sindhi": "سنڌي", "Asaan Sindhi": "آسان سنڌي"}},
-}
-
-
-def header_lines(bp: Blueprint) -> dict:
-    t = LABELS.get(bp.language, LABELS["en"])
-    h = bp.header
-    subject = t["subjects"].get(h.subject, h.subject if bp.language != "en" else h.subject.upper())
-    return {
-        "module": t["module"].format(n=h.module) if h.module else None,
-        "klass": t["class"].format(k=t["classes"].get(h.klass, h.klass), s=subject),
-        "marks": f"{t['marks']} {num(h.total_marks)}" if h.total_marks else "",
-        "time": f"{t['time']} {h.time}" if h.time else "",
-    }
 
 
 _FONT_STACKS = {
@@ -99,12 +80,6 @@ def fmt(text: str | None) -> Markup:
     return Markup(html_out[:-4] if html_out.endswith("<br>") else html_out)
 
 
-def num(x: float | int | None) -> str:
-    if x is None:
-        return ""
-    return str(int(x)) if float(x).is_integer() else f"{x:g}"
-
-
 def option_columns(options: list[dict], compact: bool = False) -> int:
     """Options per row: four short ones side by side, else two, else one each.
     The compact layout (used only when a paper would not fit otherwise) packs more per row."""
@@ -131,39 +106,48 @@ class RenderResult:
     compact: bool = False  # tighter spacing and wider option rows were needed to fit
 
 
+def _question(q: Question, label: str | None = None) -> dict:
+    opt_labels = URDU_LABELS if q.language in RTL_LANGUAGES else LATIN_LABELS
+    return {
+        "label": label,
+        "language": q.language,
+        "dir": q.dir,
+        "stem": q.stem,
+        "image": q.image,
+        "parts": q.parts,
+        "options": [{"label": opt_labels[i], "text": t} for i, t in enumerate(q.options or [])],
+    }
+
+
 def _sections(bp: Blueprint, selection: dict[str, list[str]], questions: dict[str, Question]) -> list[dict]:
+    """Each section with its numbered items; an item holds one bank question, or
+    `spec.parts` of them printed as (a), (b)..."""
+    t = labels(bp.language)
     out = []
-    for spec in bp.sections:
-        qs = []
-        for qid in selection.get(spec.code, []):
-            q = questions[qid]
-            labels = URDU_LABELS if q.language in RTL_LANGUAGES else LATIN_LABELS
-            qs.append(
-                {
-                    "language": q.language,
-                    "dir": q.dir,
-                    "stem": q.stem,
-                    "image": q.image,
-                    "parts": q.parts,
-                    "marks": spec.marks_each if spec.marks_each is not None else q.marks,
-                    "options": [{"label": labels[i], "text": t} for i, t in enumerate(q.options or [])],
-                }
-            )
-        marks = {d["marks"] for d in qs}
-        out.append(
-            {
-                "spec": spec,
-                "questions": qs,
-                # Per-question marks only when they differ inside the section.
-                "show_marks": spec.type != "mcq" and len(marks) > 1,
-                "number": "{n}." if spec.type == "mcq" or spec.form == "blank" else LABELS.get(bp.language, LABELS["en"])["q"],
-            }
-        )
+    for index, spec in enumerate(bp.sections):
+        ids = selection.get(spec.code, [])
+        groups = [ids[i:i + spec.parts] for i in range(0, len(ids), spec.parts)]
+        items = []
+        for n, group in enumerate(groups, start=1):
+            subs = [_question(questions[qid], t["parts"][k] if spec.parts > 1 else None) for k, qid in enumerate(group)]
+            items.append({
+                "number": question_number(bp, spec, n),
+                "subs": subs,
+                "language": subs[0]["language"],
+                "dir": subs[0]["dir"],
+                "compulsory": t["compulsory"] if set(group) & set(spec.compulsory) else None,
+            })
+        out.append({
+            "title": section_title(bp, index),
+            "instruction": section_instruction(bp, spec),
+            "entries": items,
+            "marks": marks_each(spec),
+        })
     return out
 
 
 def to_html(bp: Blueprint, selection: dict[str, list[str]], questions: dict[str, Question], font_pt: float,
-            compact: bool = False) -> str:
+            compact: bool = False, gap_scale: float = 1.0) -> str:
     lang = bp.language
     return _env.get_template("paper.html.j2").render(
         lang=lang,
@@ -176,7 +160,7 @@ def to_html(bp: Blueprint, selection: dict[str, list[str]], questions: dict[str,
         compact=compact,
         line_height=1.24 if compact else 1.32,
         line_height_nastaliq=1.75 if compact else 1.9,
-        gap=round((0.18 if compact else 0.32) * font_pt / MAX_PT, 3),
+        gap=round((0.18 if compact else 0.32) * gap_scale, 3),
         fonts=FONTS_DIR.as_uri(),
     )
 
@@ -214,6 +198,19 @@ def _fit(target: int, pages_at) -> float | None:
     return FONT_SIZES[lo]
 
 
+def _spread(doc: "weasyprint.Document", doc_at, target: int) -> "weasyprint.Document":
+    """The widest spacing between questions that still fits `target` pages, stopping
+    once the last page is about full."""
+    for g in GAP_SCALES[1:]:
+        wider = doc_at(g)
+        if len(wider.pages) > target:
+            break
+        doc = wider
+        if _last_page_fill(doc) >= FILL_TARGET:
+            break
+    return doc
+
+
 def render(bp: Blueprint, selection: dict[str, list[str]], questions: dict[str, Question]) -> RenderResult:
     """Normal layout at the largest size that fits; if even MIN_PT is too long, the
     compact layout (tighter spacing, more options per row); if that is too long too,
@@ -221,10 +218,10 @@ def render(bp: Blueprint, selection: dict[str, list[str]], questions: dict[str, 
     target = bp.target_pages
     cache: dict[tuple[float, bool], "weasyprint.Document"] = {}
 
-    def doc_at(pt: float, compact: bool = False) -> "weasyprint.Document":
-        if (pt, compact) not in cache:
-            cache[(pt, compact)] = _layout(to_html(bp, selection, questions, pt, compact))
-        return cache[(pt, compact)]
+    def doc_at(pt: float, compact: bool = False, gap: float = 1.0) -> "weasyprint.Document":
+        if (pt, compact, gap) not in cache:
+            cache[(pt, compact, gap)] = _layout(to_html(bp, selection, questions, pt, compact, gap))
+        return cache[(pt, compact, gap)]
 
     compact = False
     best = _fit(target, lambda pt: len(doc_at(pt).pages))
@@ -234,6 +231,8 @@ def render(bp: Blueprint, selection: dict[str, list[str]], questions: dict[str, 
     overflow = best is None
     pt = MIN_PT if overflow else best
     doc = doc_at(pt, compact)  # type: ignore[arg-type]
+    if not overflow and not compact and len(doc.pages) == target and _last_page_fill(doc) < FILL_TARGET:
+        doc = _spread(doc, lambda g: doc_at(pt, False, g), target)  # type: ignore[arg-type]
     review = doc.write_pdf()
     return RenderResult(
         review_pdf=review,

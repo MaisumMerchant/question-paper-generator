@@ -1,84 +1,90 @@
-# Paper layouts the dashboard fills in when a subject is picked. Every field can
-# still be changed on the Build tab before the paper is made.
+# The layout a new paper starts with, per subject. Everything can still be changed on
+# the paper itself, and "Save as default" on a paper stores its layout for that class and
+# subject (that copy, kept in the database, wins over this file).
 #
-# A preset is chosen by the first of these that exists: "<class> <subject>" (e.g. "XI Islamiat"),
-# "<subject> (<language>)" (a subject taught in two languages, e.g. "PST (Urdu)"), "<subject>",
-# "default".
-# Each section:
-#   title, instruction   printed on the paper
-#   type                 mcq | short | long
-#   count                how many questions to pick
-#   form                 any | question (no fill-in-the-blank items) | blank (fill-in-the-blank only)
-#   max_chars            optional: leave out longer questions (e.g. whole cloze passages)
-#   from                 chapters (the ticked chapters) | general (chapter 0: essays, letters,
-#                        couplets and verses not tied to a lesson) | all
-# header: total_marks, time
+# A layout is chosen by the first of these that exists: "<class> <subject> (<language>)",
+# "<class> <subject>", "<subject> (<language>)", "<subject>", "default".
+#
+# Each section (only `type` and `count` are needed):
+#   name          printed in the title: SECTION 'B' (<name>) (24 Marks); the letter comes from its place
+#   type          mcq | short | long
+#   count         questions printed
+#   attempt       how many students answer ("Attempt any 6 questions."); leave out for all
+#   marks_each    marks per question (default: mcq 1, short 4, long 8)
+#   parts         print this many questions together as one, with (a), (b)...
+#   lead          a line before the automatic instruction, e.g. "Do as directed."
+#   instruction   the whole instruction, in place of the automatic one
+#   form          any | question (no fill-in-the-blank items) | blank (fill-in-the-blank only)
+#   max_chars     leave out longer questions (e.g. whole cloze passages)
+#   source        chapters (the paper's chapters) | general (chapter 0: essays, letters, couplets
+#                 and verses not tied to a lesson) | all
+# header: time, and total_marks only to print a total other than the sections' sum.
 
-default:
-  header: {total_marks: 50, time: 2 hours}
+default:   # 10 + 24 + 16 = 50
+  header: {time: 2 hours}
   sections:
-    - {title: "SECTION 'A' (MCQs)", instruction: Choose the correct answer., type: mcq, count: 12, form: any, from: chapters}
-    - {title: "SECTION 'B' (Short Questions)", instruction: Attempt any 5 questions. Each question carries 4 marks., type: short, count: 8, form: question, from: chapters}
-    - {title: "SECTION 'C' (Detailed Questions)", instruction: Attempt any 2 questions., type: long, count: 3, form: any, from: chapters}
+    - {type: mcq, count: 10, marks_each: 1}
+    - {type: short, count: 8, attempt: 6, marks_each: 4, form: question}
+    - {type: long, count: 3, attempt: 2, marks_each: 8}
 
-English:
-  header: {total_marks: 50, time: 2 hours}
+English:   # 10 + 16 + 8 + 16 = 50
+  header: {time: 2 hours}
   sections:
-    - {title: "SECTION 'A' (MCQs)", instruction: Choose the correct answer., type: mcq, count: 10, form: any, from: chapters}
-    - {title: "SECTION 'B' (Short Questions)", instruction: Answer any 4 questions., type: short, count: 6, form: question, from: chapters}
-    - {title: "SECTION 'C' (Grammar)", instruction: Do as directed., type: short, count: 4, form: blank, from: chapters, max_chars: 600}
-    - {title: "SECTION 'D' (Detailed Questions)", instruction: Attempt any 1 question., type: long, count: 2, form: any, from: chapters}
+    - {type: mcq, count: 10, marks_each: 1}
+    - {type: short, count: 6, attempt: 4, marks_each: 4, form: question}
+    - {name: Grammar, lead: Do as directed., type: short, count: 4, marks_each: 2, form: blank, max_chars: 600}
+    - {type: long, count: 2, attempt: 1, marks_each: 16}
 
-PST (English):
-  header: {total_marks: 50, time: 2 hours}
+PST (English):   # 10 + 24 + 16 = 50
+  header: {time: 2 hours}
   sections:
-    - {title: "SECTION 'A' (Fill in the blanks)", instruction: Fill in the blanks., type: short, count: 10, form: blank, from: chapters}
-    - {title: "SECTION 'B' (Short Questions)", instruction: Attempt any 5 questions., type: short, count: 8, form: question, from: chapters}
-    - {title: "SECTION 'C' (Detailed Questions)", instruction: Attempt any 2 questions., type: long, count: 3, form: any, from: chapters}
+    - {name: Fill in the blanks, type: short, count: 10, marks_each: 1, form: blank}
+    - {type: short, count: 8, attempt: 6, marks_each: 4, form: question}
+    - {type: long, count: 3, attempt: 2, marks_each: 8}
 
-XII PST:   # no book for XII, so no fill-in-the-blanks: past-paper questions only
-  header: {total_marks: 50, time: 2 hours}
+XII PST:   # no book for XII, so no fill-in-the-blanks: past-paper questions only. 30 + 20 = 50
+  header: {time: 2 hours}
   sections:
-    - {title: "SECTION 'A' (Short Questions)", instruction: Attempt any 6 questions., type: short, count: 10, form: any, from: chapters}
-    - {title: "SECTION 'B' (Detailed Questions)", instruction: Attempt any 2 questions., type: long, count: 4, form: any, from: chapters}
+    - {type: short, count: 10, attempt: 6, marks_each: 5}
+    - {type: long, count: 4, attempt: 2, marks_each: 10}
 
-PST (Urdu):
-  header: {total_marks: 50, time: "2 گھنٹے"}
+PST (Urdu):   # 30 + 20 = 50
+  header: {time: "2 گھنٹے"}
   sections:
-    - {title: "حصہ الف (مختصر سوالات)", instruction: "کوئی سے پانچ سوالات کے جواب دیجیے۔", type: short, count: 8, form: any, from: all}
-    - {title: "حصہ ب (تفصیلی سوالات)", instruction: "کوئی سے دو سوالات کے جواب دیجیے۔", type: long, count: 3, form: any, from: all}
+    - {type: short, count: 8, attempt: 6, marks_each: 5, source: all}
+    - {type: long, count: 3, attempt: 2, marks_each: 10, source: all}
 
-Urdu:
-  header: {total_marks: 50, time: "2 گھنٹے"}
+Urdu:   # 10 + 24 + 16 = 50
+  header: {time: "2 گھنٹے"}
   sections:
-    - {title: "حصہ الف (کثیر الانتخابی سوالات)", instruction: "درست جواب منتخب کیجیے۔", type: mcq, count: 10, form: any, from: chapters}
-    - {title: "حصہ ب (مختصر سوالات)", instruction: "کوئی سے پانچ سوالات کے جواب دیجیے۔", type: short, count: 8, form: any, from: chapters}
-    - {title: "حصہ ج (تشریح، مضمون اور خط)", instruction: "کوئی سے دو سوالات کے جواب دیجیے۔", type: long, count: 3, form: any, from: all}
+    - {type: mcq, count: 10, marks_each: 1}
+    - {type: short, count: 8, attempt: 6, marks_each: 4}
+    - {name: "تشریح، مضمون اور خط", type: long, count: 3, attempt: 2, marks_each: 8, source: all}
 
-XI Islamiat:   # no Urdu-medium book for XI, so no MCQs: past-paper questions only
-  header: {total_marks: 50, time: "2 گھنٹے"}
+XI Islamiat:   # no Urdu-medium book for XI, so no MCQs: past-paper questions only. 18 + 32 = 50
+  header: {time: "2 گھنٹے"}
   sections:
-    - {title: "حصہ الف (قرآنی آیات)", instruction: "درج ذیل آیات کا ترجمہ و تشریح کیجیے۔", type: short, count: 3, form: any, from: all}
-    - {title: "حصہ ب (تفصیلی سوالات)", instruction: "کوئی سے تین سوالات کے جواب دیجیے۔", type: long, count: 5, form: any, from: all}
+    - {name: "قرآنی آیات", lead: "درج ذیل آیات کا ترجمہ و تشریح کیجیے۔", type: short, count: 3, attempt: 2, marks_each: 9, source: all}
+    - {type: long, count: 5, attempt: 4, marks_each: 8, source: all}
 
-Islamiat:
-  header: {total_marks: 50, time: "2 گھنٹے"}
+Islamiat:   # 10 + 10 + 20 + 10 = 50
+  header: {time: "2 گھنٹے"}
   sections:
-    - {title: "حصہ الف (کثیر الانتخابی سوالات)", instruction: "درست جواب منتخب کیجیے۔", type: mcq, count: 10, form: any, from: chapters}
-    - {title: "حصہ ب (قرآنی آیات)", instruction: "درج ذیل آیات کا ترجمہ و تشریح کیجیے۔", type: short, count: 3, form: any, from: general}
-    - {title: "حصہ ج (مختصر سوالات)", instruction: "کوئی سے پانچ سوالات کے جواب دیجیے۔", type: short, count: 7, form: any, from: chapters}
-    - {title: "حصہ د (تفصیلی سوالات)", instruction: "کوئی سے دو سوالات کے جواب دیجیے۔", type: long, count: 3, form: any, from: all}
+    - {type: mcq, count: 10, marks_each: 1}
+    - {name: "قرآنی آیات", lead: "درج ذیل آیات کا ترجمہ و تشریح کیجیے۔", type: short, count: 3, attempt: 2, marks_each: 5, source: general}
+    - {type: short, count: 7, attempt: 5, marks_each: 4}
+    - {type: long, count: 3, attempt: 2, marks_each: 5, source: all}
 
-Sindhi:
-  header: {total_marks: 50, time: "2 ڪلاڪ"}
+Sindhi:   # 10 + 24 + 16 = 50
+  header: {time: "2 ڪلاڪ"}
   sections:
-    - {title: "حصو الف (گهڻ جوابي سوال)", instruction: "صحيح جواب چونڊيو.", type: mcq, count: 10, form: any, from: chapters}
-    - {title: "حصو ب (مختصر سوال)", instruction: "ڪي به پنج سوال حل ڪريو.", type: short, count: 8, form: any, from: chapters}
-    - {title: "حصو ج (تفصيلي سوال)", instruction: "ڪي به ٻه سوال حل ڪريو.", type: long, count: 3, form: any, from: all}
+    - {type: mcq, count: 10, marks_each: 1}
+    - {type: short, count: 8, attempt: 6, marks_each: 4}
+    - {type: long, count: 3, attempt: 2, marks_each: 8, source: all}
 
-Asaan Sindhi:
-  header: {total_marks: 50, time: "2 ڪلاڪ"}
+Asaan Sindhi:   # 8 + 24 + 18 = 50
+  header: {time: "2 ڪلاڪ"}
   sections:
-    - {title: "حصو الف (خال ڀريو)", instruction: "خال ڀريو.", type: short, count: 8, form: blank, from: chapters}
-    - {title: "حصو ب (مختصر سوال)", instruction: "ڪي به پنج سوال حل ڪريو.", type: short, count: 8, form: question, from: chapters}
-    - {title: "حصو ج (لفظن جا جملا ۽ مضمون)", instruction: "ڏنل سوالن جا جواب ڏيو.", type: short, count: 3, form: question, from: general}
+    - {name: "خال ڀريو", type: short, count: 8, marks_each: 1, form: blank}
+    - {type: short, count: 8, attempt: 6, marks_each: 4, form: question}
+    - {name: "لفظن جا جملا ۽ مضمون", type: short, count: 3, attempt: 2, marks_each: 9, form: question, source: general}

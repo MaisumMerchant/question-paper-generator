@@ -69,35 +69,48 @@
     <td class="end">{{ head.time }}</td>
   </tr></table>
 
+  {% macro body(q) %}
+    <div>{% if q.compulsory %}<b>{{ q.compulsory }}</b> {% endif %}{{ q.stem | fmt }}</div>
+    {% if q.image %}<img class="fig" src="{{ q.image }}">{% endif %}
+    {% if q.parts %}
+      {% for p in q.parts %}
+        <table class="qrow part"><tr>
+          <td class="num">{{ p.label }}</td>
+          <td>{{ p.text | fmt }}</td>
+          <td class="mk">{% if p.marks %}({{ p.marks | num }}){% endif %}</td>
+        </tr></table>
+      {% endfor %}
+    {% endif %}
+    {% if q.options %}
+      {% set cols = q.options | option_columns(compact) %}
+      <table class="opts">
+        {% for row in q.options | batch(cols) %}
+          <tr>{% for opt in row %}<td>{{ opt.label }} {{ opt.text | fmt }}</td>{% endfor %}</tr>
+        {% endfor %}
+      </table>
+    {% endif %}
+  {% endmacro %}
+
   {% for sec in sections %}
-    <div class="sec-title">{{ sec.spec.title }}</div>
-    {% if sec.spec.instruction %}<div class="instr">{{ sec.spec.instruction }}</div>{% endif %}
-    {% for q in sec.questions %}
-      <div class="q" lang="{{ q.language }}" dir="{{ q.dir }}">
+    <div class="sec-title">{{ sec.title }}</div>
+    {% if sec.instruction %}<div class="instr">{{ sec.instruction }}</div>{% endif %}
+    {% for item in sec.entries %}
+      <div class="q" lang="{{ item.language }}" dir="{{ item.dir }}">
         <table class="qrow"><tr>
-          <td class="num">{{ sec.number.format(n=loop.index) }}</td>
+          <td class="num">{{ item.number }}</td>
           <td>
-            <div>{{ q.stem | fmt }}</div>
-            {% if q.image %}<img class="fig" src="{{ q.image }}">{% endif %}
-            {% if q.parts %}
-              {% for p in q.parts %}
+            {% if item.subs | length == 1 and not item.subs[0].label %}
+              {{ body(dict(item.subs[0], compulsory=item.compulsory)) }}
+            {% else %}
+              {% if item.compulsory %}<div><b>{{ item.compulsory }}</b></div>{% endif %}
+              {% for q in item.subs %}
                 <table class="qrow part"><tr>
-                  <td class="num">{{ p.label }}</td>
-                  <td>{{ p.text | fmt }}</td>
-                  <td class="mk">{% if p.marks %}({{ p.marks | num }}){% endif %}</td>
+                  <td class="num">{{ q.label }}</td>
+                  <td>{{ body(q) }}</td>
                 </tr></table>
               {% endfor %}
             {% endif %}
-            {% if q.options %}
-              {% set cols = q.options | option_columns(compact) %}
-              <table class="opts">
-                {% for row in q.options | batch(cols) %}
-                  <tr>{% for opt in row %}<td>{{ opt.label }} {{ opt.text | fmt }}</td>{% endfor %}</tr>
-                {% endfor %}
-              </table>
-            {% endif %}
           </td>
-          {% if sec.show_marks %}<td class="mk">({{ q.marks | num }})</td>{% endif %}
         </tr></table>
       </div>
     {% endfor %}

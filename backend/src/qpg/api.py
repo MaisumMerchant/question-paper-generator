@@ -15,15 +15,16 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Literal
 
-import yaml
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import links, models, papers, settings
-from .builder import Blueprint, candidates
+from . import links, models, papers, settings, wording
+from .builder import Blueprint, candidates, marks_each, section_marks
+from .normalize import RTL_LANGUAGES
+from .presets import LANGUAGE_NAMES
 from .ingest import import_records
 from .models import Paper, Question, ReviewLink
 
@@ -80,7 +81,9 @@ def _question_out(q: Question) -> dict:
 
 
 def _paper_out(db: Session, p: Paper, base: str, warnings: list[str] | None = None) -> dict:
-    """`base` is where this caller reaches the paper's files: /papers/<id> or /r/<token>/api."""
+    """`base` is where this caller reaches the paper's files: /papers/<id> or /r/<token>/api.
+    Sections come with the words they print (title, instruction, numbers) so a page can
+    show the paper as it prints."""
     v = p.latest
     bp = Blueprint.model_validate(p.blueprint)
     out = {
@@ -92,6 +95,11 @@ def _paper_out(db: Session, p: Paper, base: str, warnings: list[str] | None = No
         "versions": [{"number": x.number, "note": x.note, "created_at": x.created_at.isoformat()}
                      for x in p.versions],
         "warnings": warnings or [],
+        "dir": "rtl" if bp.language in RTL_LANGUAGES else "ltr",
+        "head": wording.header_lines(bp),
+        "total_marks": bp.total_marks(),
+        "marks_sum": sum(section_marks(s) for s in bp.sections),
+        "chapter_names": _chapter_names(db, bp),
     }
     if v:
         out["latest"] = {
@@ -106,12 +114,40 @@ def _paper_out(db: Session, p: Paper, base: str, warnings: list[str] | None = No
             "print_pdf": f"{base}/print.pdf?v={v.number}",
             "page_images": [f"{base}/pages/{n}.png?v={v.number}" for n in range(1, (v.pages or 0) + 1)],
         }
-        out["sections"] = [
-            {"code": s.code, "title": s.title, "type": s.type, "objective": s.type == "mcq" or s.form == "blank",
-             "questions": [_question_out(db.get(Question, i)) for i in v.selection.get(s.code, [])]}
-            for s in bp.sections
-        ]
+        out["notes"] = papers.layout_notes(v, bp.target_pages)
+        out["sections"] = []
+        for i, s in enumerate(bp.sections):
+            ids = v.selection.get(s.code, [])
+            qs = [_question_out(db.get(Question, x)) for x in ids]
+            if len(ids) < s.needed:
+                out["notes"].append(f"{wording.section_title(bp, i)}: the bank has only {len(ids)} of the "
+                                    f"{s.needed} questions this section needs.")
+            out["sections"].append({
+                "code": s.code,
+                "spec": s.model_dump(),
+                "title": wording.section_title(bp, i),
+                "instruction": wording.section_instruction(bp, s),
+                "auto_instruction": wording.section_instruction(bp, s.model_copy(update={"instruction": None})),
+                "marks": section_marks(s),
+                "marks_each": marks_each(s),
+                "objective": s.objective,
+                "questions": qs,
+                "items": [{"number": wording.question_number(bp, s, n + 1),
+                           "compulsory": bool(set(ids[k:k + s.parts]) & set(s.compulsory)),
+                           "questions": qs[k:k + s.parts]}
+                          for n, k in enumerate(range(0, len(ids), s.parts))],
+            })
     return out
+
+
+def _chapter_names(db: Session, bp: Blueprint) -> dict[int, str]:
+    rows = db.execute(
+        select(Question.chapter, func.max(Question.chapter_title))
+        .where(Question.klass == bp.header.klass, Question.subject == bp.header.subject,
+               Question.language == bp.language)
+        .group_by(Question.chapter)
+    ).all()
+    return {ch: title or "" for ch, title in rows}
 
 
 def _paper(db: Session, paper_id: str) -> Paper:
@@ -192,6 +228,42 @@ class LinkRequest(BaseModel):
     teacher: str
 
 
+class NewPaper(BaseModel):
+    model_config = {"populate_by_name": True}
+    klass: str = Field(alias="class")
+    subject: str
+    language: str = "en"
+    chapters: list[int] | None = None
+    module: str | int | None = None
+    seed: int | None = None
+
+
+class Layout(BaseModel):
+    """Any of these; what is left out stays as it is."""
+    header: dict | None = None
+    target_pages: int | None = None
+    chapters: list[int] | None = None
+    sections: list[dict] | None = None
+
+
+class QuestionRef(BaseModel):
+    question_id: str
+
+
+class CompulsoryRequest(BaseModel):
+    question_id: str
+    on: bool = True
+
+
+class MoveRequest(BaseModel):
+    question_id: str
+    step: int
+
+
+class RestoreRequest(BaseModel):
+    number: int
+
+
 # ---------- shared paper actions (admin and teacher) ----------
 
 def _candidates(db: Session, p: Paper, question_id: str, limit: int) -> list[dict]:
@@ -220,6 +292,21 @@ async def _image(db: Session, p: Paper, question_id: str, file: UploadFile, by: 
     data = await file.read()
     with _Errors():
         papers.image_in_paper(db, p, question_id, data, file.content_type or "", by)
+
+
+def _act(db: Session, p: Paper, by: str, action: str, req: BaseModel) -> None:
+    """The layout actions, the same for the admin and a teacher."""
+    with _Errors():
+        if action == "layout":
+            papers.change_layout(db, p, req.model_dump(exclude_none=True), by)
+        elif action == "remove":
+            papers.remove_question(db, p, req.question_id, by)
+        elif action == "compulsory":
+            papers.set_compulsory(db, p, req.question_id, req.on, by)
+        elif action == "move":
+            papers.move_question(db, p, req.question_id, req.step, by)
+        elif action == "restore":
+            papers.restore(db, p, req.number, by)
 
 
 def _approve(db: Session, p: Paper, by: str) -> None:
@@ -330,6 +417,38 @@ def t_approve(token: str, link: ReviewLink = Depends(_link), db: Session = Depen
     return t_paper(token, link, db)
 
 
+@teacher.post("/layout")
+def t_layout(token: str, req: Layout, link: ReviewLink = Depends(_link), db: Session = Depends(get_db)) -> dict:
+    _act(db, _paper(db, link.paper_id), link.teacher, "layout", req)
+    return t_paper(token, link, db)
+
+
+@teacher.post("/remove")
+def t_remove(token: str, req: QuestionRef, link: ReviewLink = Depends(_link), db: Session = Depends(get_db)) -> dict:
+    _act(db, _paper(db, link.paper_id), link.teacher, "remove", req)
+    return t_paper(token, link, db)
+
+
+@teacher.post("/compulsory")
+def t_compulsory(token: str, req: CompulsoryRequest, link: ReviewLink = Depends(_link),
+                 db: Session = Depends(get_db)) -> dict:
+    _act(db, _paper(db, link.paper_id), link.teacher, "compulsory", req)
+    return t_paper(token, link, db)
+
+
+@teacher.post("/move")
+def t_move(token: str, req: MoveRequest, link: ReviewLink = Depends(_link), db: Session = Depends(get_db)) -> dict:
+    _act(db, _paper(db, link.paper_id), link.teacher, "move", req)
+    return t_paper(token, link, db)
+
+
+@teacher.post("/restore")
+def t_restore(token: str, req: RestoreRequest, link: ReviewLink = Depends(_link),
+              db: Session = Depends(get_db)) -> dict:
+    _act(db, _paper(db, link.paper_id), link.teacher, "restore", req)
+    return t_paper(token, link, db)
+
+
 @teacher.get("/review.pdf")
 def t_review_pdf(link: ReviewLink = Depends(_link), db: Session = Depends(get_db)) -> FileResponse:
     v = _paper(db, link.paper_id).latest
@@ -392,7 +511,6 @@ def question_stats(db: Session = Depends(get_db)) -> list[dict]:
     return [{"class": k, "subject": s, "type": t, "status": st, "count": n} for k, s, t, st, n in rows]
 
 
-LANGUAGE_NAMES = {"en": "English", "ur": "Urdu", "sd": "Sindhi", "ar": "Arabic"}
 
 
 @admin.get("/status")
@@ -402,10 +520,7 @@ def status() -> dict:
     return {"public_url": url, "local_only": url.startswith(("http://127.", "http://localhost"))}
 
 
-@admin.get("/presets")
-def presets() -> dict:
-    """Paper layouts per subject (config/paper_presets.yaml), read fresh so edits apply at once."""
-    return yaml.safe_load(settings.PRESETS_FILE.read_text(encoding="utf-8")) or {}
+
 
 
 @admin.get("/catalog")
@@ -473,6 +588,51 @@ def create_paper(req: PaperRequest, db: Session = Depends(get_db)) -> dict:
     with _Errors():
         paper, warnings = papers.create(db, req.blueprint, req.seed)
     return _paper_out(db, paper, f"/papers/{paper.id}", warnings)
+
+
+@admin.post("/papers/new")
+def new_paper(req: NewPaper, db: Session = Depends(get_db)) -> dict:
+    """A paper in the subject's default layout, ready to edit."""
+    with _Errors():
+        paper, warnings = papers.new_paper(db, req.klass, req.subject, req.language, req.chapters, req.module,
+                                           req.seed)
+    return _paper_out(db, paper, f"/papers/{paper.id}", warnings)
+
+
+@admin.post("/papers/{paper_id}/save-default")
+def save_default(paper_id: str, db: Session = Depends(get_db)) -> dict:
+    """New papers of this class and subject start from this paper's layout."""
+    return {"saved_as": papers.save_as_default(db, _paper(db, paper_id))}
+
+
+@admin.post("/papers/{paper_id}/layout")
+def layout(paper_id: str, req: Layout, db: Session = Depends(get_db)) -> dict:
+    _act(db, _paper(db, paper_id), "admin", "layout", req)
+    return get_paper(paper_id, db)
+
+
+@admin.post("/papers/{paper_id}/remove")
+def remove(paper_id: str, req: QuestionRef, db: Session = Depends(get_db)) -> dict:
+    _act(db, _paper(db, paper_id), "admin", "remove", req)
+    return get_paper(paper_id, db)
+
+
+@admin.post("/papers/{paper_id}/compulsory")
+def compulsory(paper_id: str, req: CompulsoryRequest, db: Session = Depends(get_db)) -> dict:
+    _act(db, _paper(db, paper_id), "admin", "compulsory", req)
+    return get_paper(paper_id, db)
+
+
+@admin.post("/papers/{paper_id}/move")
+def move(paper_id: str, req: MoveRequest, db: Session = Depends(get_db)) -> dict:
+    _act(db, _paper(db, paper_id), "admin", "move", req)
+    return get_paper(paper_id, db)
+
+
+@admin.post("/papers/{paper_id}/restore")
+def restore(paper_id: str, req: RestoreRequest, db: Session = Depends(get_db)) -> dict:
+    _act(db, _paper(db, paper_id), "admin", "restore", req)
+    return get_paper(paper_id, db)
 
 
 @admin.get("/papers/{paper_id}")

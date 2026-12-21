@@ -135,13 +135,16 @@ def test_teacher_review_link(client):
     assert t.get(base).status_code == 404
 
 
-def test_presets_cover_every_subject_in_the_dashboard(client):
-    p = client.get("/presets").json()
+def test_presets_are_valid_and_add_up_to_50():
+    from qpg import presets
+    from qpg.builder import Blueprint
+
+    p = presets.from_file()
     assert {"default", "Urdu", "Sindhi", "Islamiat", "PST (English)"} <= set(p)
-    for name, preset in p.items():
-        for s in preset["sections"]:
-            assert s["type"] in ("mcq", "short", "long") and s["count"] >= 1, name
-            assert s["form"] in ("any", "question", "blank") and s["from"] in ("chapters", "general", "all"), name
+    for name, layout in p.items():
+        bp = Blueprint.model_validate({"header": {**layout["header"], "class": "IX", "subject": "X"},
+                                       "sections": presets.sections_of(layout)})
+        assert bp.total_marks() == 50, name
 
 
 def test_bare_address_opens_dashboard(client):

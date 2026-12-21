@@ -34,26 +34,74 @@ class Header(BaseModel):
 
 
 class SectionSpec(BaseModel):
-    code: str
-    title: str
-    instruction: str | None = None
+    code: str  # the section's id inside the paper; its printed letter comes from its position
+    name: str | None = None  # e.g. "Short Questions": printed as "SECTION 'B' (Short Questions)"
+    title: str | None = None  # the whole printed title, when it should not be made from `name`
+    instruction: str | None = None  # the whole printed instruction; None = written from the counts
+    lead: str | None = None  # a line put before the automatic instruction, e.g. "Do as directed."
     type: Literal["mcq", "short", "long"]
-    count: int = Field(ge=1)
-    chapters: list[int] | None = None  # None = every chapter
-    section: str | None = None  # restrict to bank section (defaults to code)
+    count: int = Field(ge=1)  # numbered questions printed
+    attempt: int | None = Field(default=None, ge=1)  # how many students answer; None = all
+    marks_each: float | None = None  # marks per numbered question; None = the type's default
+    compulsory: list[str] = Field(default_factory=list)  # question ids printed "(Compulsory)"
+    parts: int = Field(default=1, ge=1, le=6)  # bank questions printed as one numbered question: (a), (b)...
+    source: Literal["chapters", "general", "all"] = "chapters"  # paper's chapters, chapter 0 only, or every chapter
+    chapters: list[int] | None = None  # explicit chapters; overrides `source`
+    section: str | None = None  # bank section; defaults to the type's (mcq A, short B, long C)
     tags_any: list[str] | None = None  # e.g. ["PE,PM"]; None = no filter
-    marks_each: float | None = None  # overrides the bank's marks when shown
     # "question": no fill-in-the-blank items (e.g. a science short-question section);
     # "blank": fill-in-the-blank items only (an objective section); "any": both.
     form: Literal["question", "blank", "any"] = "any"
     max_chars: int | None = None  # leave out longer questions (e.g. whole cloze passages in a grammar section)
+
+    @property
+    def needed(self) -> int:
+        """Bank questions this section holds."""
+        return self.count * self.parts
+
+    @property
+    def objective(self) -> bool:
+        return self.type == "mcq" or self.form == "blank"
+
+
+BANK_SECTION = {"mcq": "A", "short": "B", "long": "C"}
+DEFAULT_MARKS = {"mcq": 1, "short": 4, "long": 8}
+
+
+def marks_each(spec: SectionSpec) -> float:
+    return spec.marks_each if spec.marks_each is not None else DEFAULT_MARKS[spec.type]
+
+
+def answered(spec: SectionSpec) -> int:
+    return min(spec.attempt or spec.count, spec.count)
+
+
+def section_marks(spec: SectionSpec) -> float:
+    return answered(spec) * marks_each(spec)
 
 
 class Blueprint(BaseModel):
     header: Header
     language: Literal["en", "ur", "sd", "ar"] = "en"
     target_pages: int = Field(default=2, ge=1, le=6)
+    chapters: list[int] | None = None  # the paper's chapters (sections with source "chapters"); None = all
     sections: list[SectionSpec]
+
+    def total_marks(self) -> float:
+        """The header's total, or the sum of what students answer in each section."""
+        if self.header.total_marks is not None:
+            return self.header.total_marks
+        return sum(section_marks(s) for s in self.sections)
+
+
+def section_chapters(bp: Blueprint, spec: SectionSpec) -> list[int] | None:
+    if spec.chapters:
+        return spec.chapters
+    if spec.source == "general":
+        return [0]
+    if spec.source == "all" or not bp.chapters:
+        return None
+    return [c for c in bp.chapters if c != 0] or None
 
 
 @dataclass
@@ -88,10 +136,11 @@ def _pool(db: Session, bp: Blueprint, spec: SectionSpec) -> list[Question]:
         Question.subject == bp.header.subject,
         Question.language == bp.language,
         Question.qtype == spec.type,
-        Question.section == (spec.section or spec.code),
+        Question.section == (spec.section or BANK_SECTION[spec.type]),
     )
-    if spec.chapters:
-        stmt = stmt.where(Question.chapter.in_(spec.chapters))
+    chapters = section_chapters(bp, spec)
+    if chapters:
+        stmt = stmt.where(Question.chapter.in_(chapters))
     rows = list(db.scalars(stmt.order_by(Question.id)).all())
     if spec.tags_any:
         wanted = set(spec.tags_any)
@@ -107,40 +156,70 @@ def _weighted_pick(rng: random.Random, items: list[Question], newest: int) -> Qu
     return rng.choices(items, weights=[_weight(q, newest) for q in items], k=1)[0]
 
 
+def _pick(db: Session, bp: Blueprint, spec: SectionSpec, rng: random.Random, used_clusters: set[str],
+          n: int) -> list[Question]:
+    """Up to `n` questions for one section, visiting its chapters round-robin and
+    skipping clusters already used anywhere in the paper (which it updates)."""
+    pool = _pool(db, bp, spec)
+    newest = max((y for q in pool for y in (q.years_appeared or [])), default=0)
+    by_chapter: dict[int, list[Question]] = {}
+    for q in pool:
+        by_chapter.setdefault(q.chapter, []).append(q)
+    chapters = sorted(by_chapter)
+    rng.shuffle(chapters)
+
+    picked: list[Question] = []
+    while len(picked) < n and chapters:
+        for ch in list(chapters):
+            if len(picked) >= n:
+                break
+            options = [q for q in by_chapter[ch] if q.cluster_id not in used_clusters]
+            if not options:
+                chapters.remove(ch)
+                continue
+            q = _weighted_pick(rng, options, newest)
+            picked.append(q)
+            used_clusters.add(q.cluster_id)
+    return picked
+
+
+def _short_warning(spec: SectionSpec, got: int) -> str:
+    return f"Section {spec.code}: wanted {spec.needed} {spec.type} questions, bank had only {got} usable"
+
+
 def build(db: Session, bp: Blueprint, seed: int) -> BuildResult:
     rng = random.Random(seed)
     used_clusters: set[str] = set()
     result = BuildResult(selection={})
-
     for spec in bp.sections:
-        pool = _pool(db, bp, spec)
-        newest = max((y for q in pool for y in (q.years_appeared or [])), default=0)
-        by_chapter: dict[int, list[Question]] = {}
-        for q in pool:
-            by_chapter.setdefault(q.chapter, []).append(q)
-        chapters = sorted(by_chapter)
-        rng.shuffle(chapters)
-
-        picked: list[Question] = []
-        while len(picked) < spec.count and chapters:
-            for ch in list(chapters):
-                if len(picked) >= spec.count:
-                    break
-                options = [q for q in by_chapter[ch] if q.cluster_id not in used_clusters]
-                if not options:
-                    chapters.remove(ch)
-                    continue
-                q = _weighted_pick(rng, options, newest)
-                picked.append(q)
-                used_clusters.add(q.cluster_id)
-
-        if len(picked) < spec.count:
-            result.warnings.append(
-                f"Section {spec.code}: wanted {spec.count} {spec.type} questions, bank had only {len(picked)} usable"
-            )
+        picked = _pick(db, bp, spec, rng, used_clusters, spec.needed)
+        if len(picked) < spec.needed:
+            result.warnings.append(_short_warning(spec, len(picked)))
         # Print in chapter order, which is how teachers expect to read a paper.
         picked.sort(key=lambda q: (q.chapter, q.id))
         result.selection[spec.code] = [q.id for q in picked]
+    return result
+
+
+def fit_selection(db: Session, bp: Blueprint, selection: dict[str, list[str]], seed: int) -> BuildResult:
+    """Make `selection` match the blueprint's sections, keeping every question already
+    chosen where it still fits: a section that grew is topped up (no cluster twice in the
+    paper), one that shrank loses questions from the end, a new section is filled, and a
+    section whose question type changed is picked afresh."""
+    rng = random.Random(seed)
+    result = BuildResult(selection={})
+    kept: dict[str, list[Question]] = {}
+    for spec in bp.sections:
+        qs = [q for i in selection.get(spec.code, []) if (q := db.get(Question, i)) is not None and q.qtype == spec.type]
+        kept[spec.code] = qs[: spec.needed]
+    used_clusters = {q.cluster_id for qs in kept.values() for q in qs}
+    for spec in bp.sections:
+        ids = [q.id for q in kept[spec.code]]
+        if len(ids) < spec.needed:
+            ids += [q.id for q in _pick(db, bp, spec, rng, used_clusters, spec.needed - len(ids))]
+            if len(ids) < spec.needed:
+                result.warnings.append(_short_warning(spec, len(ids)))
+        result.selection[spec.code] = ids
     return result
 
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, create_engine
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
 from . import settings
@@ -100,6 +100,7 @@ class PaperVersion(Base):
     number: Mapped[int] = mapped_column(Integer)
     # {"A": [question ids], "B": [...], ...} in print order
     selection: Mapped[dict] = mapped_column(JSON)
+    blueprint: Mapped[dict | None] = mapped_column(JSON)  # the layout this version was printed with
     note: Mapped[str | None] = mapped_column(String(300))
     font_pt: Mapped[float | None] = mapped_column(Float)
     pages: Mapped[int | None] = mapped_column(Integer)
@@ -122,6 +123,16 @@ class ReviewLink(Base):
     teacher: Mapped[str] = mapped_column(String(100))
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class Preset(Base):
+    """A subject's default paper layout saved from the dashboard; it overrides the yaml file's."""
+
+    __tablename__ = "presets"
+
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)  # e.g. "XI Physics", "PST (Urdu)"
+    layout: Mapped[dict] = mapped_column(JSON)  # {"header": {...}, "sections": [...]}
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 
 
 class QuestionEdit(Base):
@@ -147,8 +158,22 @@ def configure(url: str | None = None) -> sessionmaker[Session]:
     kwargs = {"connect_args": {"check_same_thread": False}} if url.startswith("sqlite") else {}
     _engine = create_engine(url, **kwargs)
     Base.metadata.create_all(_engine)
+    _add_missing_columns(_engine)
     _Session = sessionmaker(_engine, expire_on_commit=False)
     return _Session
+
+
+def _add_missing_columns(engine) -> None:
+    """create_all makes new tables but not new columns of existing ones: add those."""
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            if not insp.has_table(table.name):
+                continue
+            have = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name not in have and col.nullable:
+                    conn.execute(text(f'ALTER TABLE {table.name} ADD COLUMN {col.name} {col.type.compile(engine.dialect)}'))
 
 
 def session() -> Session:
