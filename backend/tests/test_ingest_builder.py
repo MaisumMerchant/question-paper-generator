@@ -123,3 +123,14 @@ def test_section_form_separates_blanks_from_questions(db, policy):
     plain = build(db, Blueprint(header=hdr, sections=[{**sec, "form": "question"}]), 1).selection["A"]
     assert all("____" in db.get(Question, i).stem for i in blanks) and len(blanks) == 3
     assert not any("____" in db.get(Question, i).stem for i in plain) and len(plain) == 3
+
+
+def test_section_max_chars_leaves_out_long_passages(db, policy):
+    from qpg.builder import Blueprint, build
+
+    long_cloze = "Fill in the blanks: " + " ".join(f"word{i} ____" for i in range(80))
+    import_records(db, [q(stem=long_cloze), q(stem="The capital of Sindh is ________.")], policy)
+    bp = Blueprint(header={"class": "XI", "subject": "Physics"},
+                   sections=[{"code": "A", "title": "A", "type": "short", "count": 2, "section": "B", "max_chars": 300}])
+    picked = build(db, bp, 1).selection["A"]
+    assert [db.get(Question, i).stem for i in picked] == ["The capital of Sindh is ________."]

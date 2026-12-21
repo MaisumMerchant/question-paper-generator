@@ -115,6 +115,9 @@ def layout_notes(version: PaperVersion, target_pages: int) -> list[str]:
     if version.overflow:
         return [f"Too long for {target_pages} page(s) even at the smallest font: it takes {version.pages}. "
                 "Remove a question or two, or allow another page."]
+    if version.pages < target_pages:
+        return [f"The paper fits on {version.pages} page(s), not {target_pages}: add questions, or set Pages to "
+                f"{version.pages}."]
     if version.pages == target_pages and version.font_pt >= MAX_PT and version.last_page_fill < MIN_LAST_PAGE_FILL:
         return [f"The last page is only {version.last_page_fill:.0%} full at the largest font: "
                 "add a question or two so the paper fills its pages."]

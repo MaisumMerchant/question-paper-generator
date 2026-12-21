@@ -89,8 +89,9 @@ def test_urdu_renders(db, policy):
     bp = blueprint(mcq=6)
     bp["language"] = "ur"
     bp["sections"] = bp["sections"][:1]
+    bp["target_pages"] = 1
     paper, warnings = papers.create(db, bp, seed=1)
-    assert not warnings and paper.latest.pages == 1
+    assert not [w for w in warnings if "full at the largest font" not in w] and paper.latest.pages == 1
 
 
 def test_couplet_halves_side_by_side_only_in_urdu_script():

@@ -46,6 +46,7 @@ class SectionSpec(BaseModel):
     # "question": no fill-in-the-blank items (e.g. a science short-question section);
     # "blank": fill-in-the-blank items only (an objective section); "any": both.
     form: Literal["question", "blank", "any"] = "any"
+    max_chars: int | None = None  # leave out longer questions (e.g. whole cloze passages in a grammar section)
 
 
 class Blueprint(BaseModel):
@@ -70,6 +71,11 @@ def _weight(q: Question, newest_year: int) -> float:
 _BLANK = re.compile(r"_{3,}|\.{5,}|…{2,}")
 
 
+def _length(q: Question) -> int:
+    parts = sum(len(p.get("text", "")) for p in (q.parts or []))
+    return len(q.stem or "") + sum(len(o) for o in (q.options or [])) + parts
+
+
 def is_blank(q: Question) -> bool:
     """A fill-in-the-blank item: the stem has a gap to write in."""
     return bool(_BLANK.search(q.stem or ""))
@@ -90,6 +96,8 @@ def _pool(db: Session, bp: Blueprint, spec: SectionSpec) -> list[Question]:
     if spec.tags_any:
         wanted = set(spec.tags_any)
         rows = [r for r in rows if not r.group_tags or wanted & set(r.group_tags)]
+    if spec.max_chars:
+        rows = [r for r in rows if _length(r) <= spec.max_chars]
     if spec.type != "mcq" and spec.form != "any":
         rows = [r for r in rows if is_blank(r) == (spec.form == "blank")]
     return rows

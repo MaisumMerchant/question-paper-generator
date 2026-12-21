@@ -134,7 +134,8 @@ function onSubject() {
 function presetFor(label) {
   const e = entry($("#b-class").value, label);
   const lang = { en: "English", ur: "Urdu", sd: "Sindhi" }[e?.language] || "";
-  return presets[label] || presets[`${e?.subject} (${lang})`] || presets[e?.subject] || presets.default;
+  const klass = $("#b-class").value;
+  return presets[`${klass} ${e?.subject}`] || presets[`${e?.subject} (${lang})`] || presets[e?.subject] || presets.default;
 }
 function applyPreset() {
   const p = presetFor($("#b-subject").value);
@@ -148,6 +149,7 @@ const opt = (vals, v) => vals.map(([k, t]) => `<option value="${k}" ${k === v ? 
 function addSection(s = {}) {
   const row = document.createElement("div");
   row.className = "card sec-row";
+  row.dataset.maxChars = s.max_chars || "";
   row.innerHTML = `
     <div class="grid">
       <div style="grid-column:span 2"><label>Title</label><input data-k="title" value="${esc(s.title || "")}"></div>
@@ -179,6 +181,7 @@ $("#b-go").onclick = async () => {
     return {
       code: String.fromCharCode(65 + i), title: v("title"), instruction: v("instruction") || null,
       type: v("type"), count: +v("count"), form: v("form"), section: bankSection[v("type")],
+      max_chars: +row.dataset.maxChars || null,
       chapters: from === "general" ? [0] : from === "all" ? null : ticked.filter(c => c !== 0),
     };
   });
