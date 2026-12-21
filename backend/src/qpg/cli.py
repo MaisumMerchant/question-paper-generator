@@ -221,20 +221,22 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     from . import settings
 
-    tunnel = None
+    stop_tunnel = None
     if args.tunnel:
         from . import tunnel as cf
 
-        tunnel, public = cf.start(args.port)
-        os.environ["QPG_PUBLIC_URL"] = settings.PUBLIC_URL = public  # env too, for --reload workers
-        print(f"tunnel: {public} (a new address each start: links sent before a restart stop working)")
+        def on_address(public: str) -> None:
+            os.environ["QPG_PUBLIC_URL"] = settings.PUBLIC_URL = public  # env too, for --reload workers
+            print(f"tunnel: {public}  (new address: re-share open review links from the Papers tab)")
+
+        stop_tunnel = cf.keep(args.port, on_address)
     print(f"admin: http://{args.host}:{args.port}/admin?key={settings.admin_key()}")
     print(f"review links use {settings.PUBLIC_URL}")
     try:
         uvicorn.run("qpg.api:app", host=args.host, port=args.port, reload=args.reload)
     finally:
-        if tunnel is not None:
-            tunnel.terminate()
+        if stop_tunnel is not None:
+            stop_tunnel()
     return 0
 
 

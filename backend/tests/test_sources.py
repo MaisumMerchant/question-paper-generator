@@ -492,3 +492,14 @@ def test_place_language_questions_on_lessons(tmp_path, monkeypatch):
     out = place.place([named, similar, general], Registry(2022, {book.key: book}), table)
     assert (named["chapter"], similar["chapter"], general["chapter"]) == (1, 2, 0)
     assert out == {"placed": 2, "general": 1} and general["chapter_title"] == place.GENERAL_TITLE
+
+
+def test_tunnel_log_lines():
+    from qpg.tunnel import parse_line
+
+    assert parse_line('2026-12-21T13:05:20Z INF |  https://mention-travels-leave-cover.trycloudflare.com  |') == (
+        "url", "https://mention-travels-leave-cover.trycloudflare.com")
+    err = ('2026-12-21T13:05:20Z ERR Error unmarshaling QuickTunnel response: failed to request quick Tunnel: '
+           'Post "https://api.trycloudflare.com/tunnel": context deadline exceeded')
+    assert parse_line(err)[0] == "error"
+    assert parse_line('INF Requesting new quick Tunnel on trycloudflare.com...') is None
