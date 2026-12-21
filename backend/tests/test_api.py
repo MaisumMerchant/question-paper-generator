@@ -150,3 +150,9 @@ def test_presets_are_valid_and_add_up_to_50():
 def test_bare_address_opens_dashboard(client):
     r = client.get("/", follow_redirects=False)
     assert r.status_code == 307 and r.headers["location"] == "/admin"
+
+
+def test_paper_fonts_are_served_for_phones(client):
+    r = TestClient(api.app).get("/fonts/NotoNastaliqUrdu.ttf")
+    assert r.status_code == 200 and r.headers["content-type"] == "font/ttf"
+    assert TestClient(api.app).get("/fonts/LICENSE-OFL.txt").status_code == 404

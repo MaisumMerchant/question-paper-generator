@@ -2,25 +2,34 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>Review paper</title>
+<meta name="theme-color" content="#ffffff">
+<title>Check the paper</title>
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-<div id="busy"></div>
+<div class="topbar"><div class="in" style="padding-bottom:10px">
+  <div class="brand">LIFE EDUCATION CENTRE</div>
+  <div class="muted" id="hello">Loading the paper…</div>
+</div></div>
 <main>
-  <div class="muted" id="hello"></div>
-  <div id="paper"><p class="muted">Loading the paper…</p></div>
+  <div id="paper"></div>
 </main>
 <script src="/static/paper.js"></script>
 <script>
   const token = location.pathname.split("/").filter(Boolean)[1];
-  const view = new PaperView(document.getElementById("paper"), `/r/${token}/api`);
+  const greet = p => {
+    document.getElementById("hello").textContent = p.status === "approved"
+      ? `Thank you, ${p.teacher}. This paper is approved.`
+      : `Salam ${p.teacher}, please check this paper. When it is right, press Approve.`;
+  };
+  const view = new PaperView(document.getElementById("paper"), `/r/${token}/api`, { onChange: greet });
   view.load().then(p => {
-    document.getElementById("hello").textContent = `Reviewing as ${p.teacher}`;
-    document.title = `Review: ${p.blueprint.header.class} ${p.blueprint.header.subject}`;
+    greet(p);
+    document.title = `${p.blueprint.header.class} ${p.blueprint.header.subject}: check the paper`;
   }).catch(e => {
+    document.getElementById("hello").textContent = "";
     document.getElementById("paper").innerHTML = `<div class="banner bad">${esc(e.message)}</div>`;
   });
 </script>

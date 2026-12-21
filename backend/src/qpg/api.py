@@ -352,6 +352,18 @@ def static(name: str) -> FileResponse:
     return FileResponse(path, headers={"Cache-Control": "no-cache"})
 
 
+FONTS_DIR = Path(__file__).resolve().parent / "render" / "fonts"
+
+
+@app.get("/fonts/{name}")
+def font(name: str) -> FileResponse:
+    """The paper's fonts, so Urdu and Sindhi read on phones the way they print."""
+    path = FONTS_DIR / name
+    if path.suffix != ".ttf" or path.parent != FONTS_DIR or not path.is_file():
+        raise HTTPException(404)
+    return FileResponse(path, media_type="font/ttf", headers={"Cache-Control": "public, max-age=2592000"})
+
+
 @app.get("/images/{name}")
 def image(name: str) -> FileResponse:
     path = settings.STORAGE_DIR / "images" / name

@@ -2,352 +2,299 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
+<meta name="theme-color" content="#ffffff">
 <title>Papers · LIFE EDUCATION CENTRE</title>
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-<div id="busy"></div>
+<div class="topbar hidden" id="top"><div class="in">
+  <div class="row spread"><span class="brand">LIFE EDUCATION CENTRE</span><span class="small" id="status"></span></div>
+  <nav class="nav">
+    <button data-nav="papers">Papers</button>
+    <button data-nav="check">Check questions<span class="badge hidden" id="flag-count"></span></button>
+  </nav>
+</div></div>
+
 <main>
-  <div id="login" class="card hidden">
-    <h1>Admin key</h1>
-    <p class="muted">Run <code>uv run qpg serve</code>; it prints the admin address with the key.</p>
-    <input id="key" type="password" placeholder="admin key">
-    <div class="row" style="margin-top:8px"><button class="primary" id="key-go">Open</button></div>
-  </div>
+  <section id="login" class="card hidden">
+    <h1>Sign in</h1>
+    <p class="muted">Paste the admin key. It is in <b>backend/storage/admin-key.txt</b> on the computer running the server.</p>
+    <input id="key" type="password" placeholder="Admin key" autocomplete="current-password">
+    <button class="primary block big" id="key-go" style="margin-top:10px">Open</button>
+  </section>
 
-  <div id="app" class="hidden">
-    <div id="status" class="muted" style="margin-bottom:8px"></div>
-    <div class="tabs">
-      <button data-tab="build" class="on">Build</button>
-      <button data-tab="papers">Papers</button>
-      <button data-tab="flagged">Flagged</button>
+  <section id="v-papers" class="hidden">
+    <button class="primary block big" id="go-new" style="margin:12px 0">+ New paper</button>
+    <div id="papers-list"></div>
+  </section>
+
+  <section id="v-new" class="hidden">
+    <button class="ghost" data-back>← Papers</button>
+    <h1>New paper</h1>
+    <div class="card">
+      <label class="field" style="margin-top:0">Class</label>
+      <div class="choices" id="n-class"></div>
+      <label class="field">Subject</label>
+      <div class="choices" id="n-subject"><span class="muted">Choose a class first.</span></div>
+      <label class="field">Module <span class="muted">(optional)</span></label>
+      <input id="n-module" inputmode="numeric" placeholder="e.g. 1" style="max-width:160px">
+      <div id="n-chapters-box" class="hidden">
+        <label class="field">Chapters</label>
+        <div class="row"><button type="button" id="n-all">All</button><button type="button" id="n-none">None</button></div>
+        <div id="n-chapters"></div>
+      </div>
     </div>
+    <button class="primary block big" id="n-go" disabled>Make paper</button>
+    <p class="muted small">The paper starts with this subject's usual sections. You can change everything on the paper.</p>
+  </section>
 
-    <section id="tab-build">
-      <div class="card">
-        <div class="grid">
-          <div><label>Class</label><select id="b-class"></select></div>
-          <div><label>Subject</label><select id="b-subject"></select></div>
-          <div><label>Module</label><input id="b-module" value="1"></div>
-          <div><label>Total marks</label><input id="b-marks" type="number" value="50"></div>
-          <div><label>Time</label><input id="b-time" value="2 hours"></div>
-          <div><label>Pages</label><input id="b-pages" type="number" min="1" max="6" value="2"></div>
-        </div>
-        <label>Chapters <span class="muted">(approved MCQ / short / long in the bank)</span></label>
-        <div class="row"><button id="b-all">All</button><button id="b-none">None</button></div>
-        <div id="b-chapters" class="chapters"></div>
-      </div>
-      <div class="card">
-        <label>Sections <span class="muted">(filled in from config/paper_presets.yaml for the subject; change freely)</span></label>
-        <div id="b-sections"></div>
-        <div class="row"><button id="b-add">+ Section</button></div>
-        <div class="row" style="margin-top:12px"><button class="primary" id="b-go">Build paper</button></div>
-        <div id="b-warn"></div>
-      </div>
-    </section>
+  <section id="v-paper" class="hidden">
+    <div class="row spread"><button class="ghost" data-back>← Papers</button>
+      <button class="primary" id="share">Send to teacher</button></div>
+    <div id="paper-view"></div>
+  </section>
 
-    <section id="tab-papers" class="hidden">
-      <div id="papers-list"></div>
-      <div id="paper-detail" class="hidden">
-        <button id="back">← All papers</button>
-        <div class="card">
-          <h2 style="margin-top:0">Review links</h2>
-          <div class="row"><input id="teacher" placeholder="Teacher's name" style="flex:1"><button class="primary" id="mklink">Create link</button></div>
-          <div id="links"></div>
-        </div>
-        <div id="paper-view"></div>
-      </div>
-    </section>
-
-    <section id="tab-flagged" class="hidden">
-      <div class="card">
-        <div class="grid">
-          <div><label>Class</label><select id="f-class"><option value="">All</option></select></div>
-          <div><label>Subject</label><select id="f-subject"><option value="">All</option></select></div>
-        </div>
-        <p class="muted">Flagged questions are left out of papers until approved: usually they need a figure, a reading
-          passage, or a chapter check.</p>
-      </div>
-      <div id="f-list"></div>
-      <div class="row"><button id="f-more" class="hidden">Show more</button></div>
-    </section>
-  </div>
+  <section id="v-check" class="hidden">
+    <h1>Check questions</h1>
+    <p class="muted">These questions are kept out of papers until you approve them. Most need a picture, a reading passage or a quick look.</p>
+    <div class="row">
+      <select id="f-class" class="grow" style="width:auto"><option value="">All classes</option></select>
+      <select id="f-subject" class="grow" style="width:auto"><option value="">All subjects</option></select>
+    </div>
+    <div id="f-card"></div>
+  </section>
 </main>
+
 <script src="/static/paper.js"></script>
 <script>
-let catalog = {};
-let presets = {};
 const CLASSES = ["IX", "X", "XI", "XII"];
-const entry = (klass, label) => catalog[klass]?.[label];
-const fill = (sel, vals, keep) => { const old = keep ? sel.value : ""; sel.innerHTML = vals.map(v => `<option>${esc(v)}</option>`).join(""); if (vals.includes(old)) sel.value = old; };
+let catalog = {};
+const views = ["login", "v-papers", "v-new", "v-paper", "v-check"];
+const showView = id => views.forEach(v => $("#" + v).classList.toggle("hidden", v !== id));
 
 async function start() {
-  try { [catalog, presets] = await Promise.all([api("/catalog"), api("/presets")]); }
-  catch (e) { if (e.status === 401) { $("#login").classList.remove("hidden"); return; } throw e; }
-  $("#app").classList.remove("hidden");
-  showStatus();
-  setInterval(showStatus, 30000);
-  const classes = CLASSES.filter(c => catalog[c]);
-  fill($("#b-class"), classes);
-  onClass();
+  try { catalog = await api("/catalog"); }
+  catch (e) {
+    if (e.status === 401) { showView("login"); return; }
+    throw e;
+  }
+  $("#top").classList.remove("hidden");
+  showStatus(); setInterval(showStatus, 30000);
+  countFlagged();
   route();
 }
+$("#key-go").onclick = () => { location.href = "/admin?key=" + encodeURIComponent($("#key").value.trim()); };
+$("#key").onkeydown = e => { if (e.key === "Enter") $("#key-go").click(); };
 
 async function showStatus() {
   const s = await api("/status");
   $("#status").innerHTML = s.local_only
-    ? `<span class="chip bad">Teachers can't open review links yet</span> the tunnel isn't up; links work only on this PC for now.`
-    : `Review links go to <b>${esc(s.public_url)}</b>. After a restart this address changes: send open links again from the Papers tab.`;
+    ? `<span class="chip bad">Teachers can't open links right now</span>`
+    : `<span class="chip ok">Teachers can open links</span>`;
+  $("#status").title = s.local_only ? "The internet tunnel is not up yet." : `Links use ${s.public_url}`;
 }
 
-$("#key-go").onclick = () => { location.href = "/admin?key=" + encodeURIComponent($("#key").value.trim()); };
-
-// ---- tabs (the hash keeps the place on reload: #papers/<id>) ----
-function show(tab) {
-  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
-  ["build", "papers", "flagged"].forEach(t => $("#tab-" + t).classList.toggle("hidden", t !== tab));
-}
-document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { location.hash = b.dataset.tab; });
+// ---- routes: #papers, #new, #paper/<id>, #check ----
 window.onhashchange = route;
+$$("[data-nav]").forEach(b => b.onclick = () => { location.hash = b.dataset.nav; });
+$$("[data-back]").forEach(b => b.onclick = () => { location.hash = "papers"; });
+$("#go-new").onclick = () => { location.hash = "new"; };
 function route() {
-  const [tab, id] = (location.hash.slice(1) || "build").split("/");
-  show(tab);
-  if (tab === "papers") id ? openPaper(id) : listPapers();
-  if (tab === "flagged") fillFlaggedClasses().then(() => loadFlagged(true));
+  const [view, id] = (location.hash.slice(1) || "papers").split("/");
+  $$("[data-nav]").forEach(b => b.classList.toggle("on", b.dataset.nav === (view === "check" ? "check" : "papers")));
+  closeSheet();
+  if (view === "new") { showView("v-new"); newPaper(); }
+  else if (view === "paper" && id) { showView("v-paper"); openPaper(id); }
+  else if (view === "check") { showView("v-check"); startCheck(); }
+  else { showView("v-papers"); listPapers(); }
+  window.scrollTo(0, 0);
 }
-
-// ---- build ----
-function onClass() {
-  fill($("#b-subject"), Object.keys(catalog[$("#b-class").value] || {}).sort(), true);
-  onSubject();
-}
-function onSubject() {
-  const chs = entry($("#b-class").value, $("#b-subject").value)?.chapters || [];
-  $("#b-chapters").innerHTML = chs.map(c => `<label><input type="checkbox" value="${c.number}" ${c.number === 0 ? "" : "checked"}>
-    ${c.number}. ${esc(c.title || "")} <span class="muted">${c.mcq} / ${c.short} / ${c.long}</span></label>`).join("");
-  applyPreset();
-}
-
-// ---- sections (from the subject's preset) ----
-function presetFor(label) {
-  const e = entry($("#b-class").value, label);
-  const lang = { en: "English", ur: "Urdu", sd: "Sindhi" }[e?.language] || "";
-  const klass = $("#b-class").value;
-  return presets[`${klass} ${e?.subject}`] || presets[`${e?.subject} (${lang})`] || presets[e?.subject] || presets.default;
-}
-function applyPreset() {
-  const p = presetFor($("#b-subject").value);
-  if (!p) return;
-  $("#b-marks").value = p.header?.total_marks ?? "";
-  $("#b-time").value = p.header?.time ?? "";
-  $("#b-sections").innerHTML = "";
-  p.sections.forEach(addSection);
-}
-const opt = (vals, v) => vals.map(([k, t]) => `<option value="${k}" ${k === v ? "selected" : ""}>${t}</option>`).join("");
-function addSection(s = {}) {
-  const row = document.createElement("div");
-  row.className = "card sec-row";
-  row.dataset.maxChars = s.max_chars || "";
-  row.innerHTML = `
-    <div class="grid">
-      <div style="grid-column:span 2"><label>Title</label><input data-k="title" value="${esc(s.title || "")}"></div>
-      <div><label>Type</label><select data-k="type">${opt([["mcq", "MCQ"], ["short", "Short"], ["long", "Long"]], s.type || "short")}</select></div>
-      <div><label>How many</label><input data-k="count" type="number" min="1" value="${s.count || 5}"></div>
-      <div><label>Items</label><select data-k="form">${opt([["any", "Any"], ["question", "No fill-in-the-blanks"], ["blank", "Fill-in-the-blanks only"]], s.form || "any")}</select></div>
-      <div><label>From</label><select data-k="from">${opt([["chapters", "Ticked chapters"], ["general", "General (chapter 0)"], ["all", "Every chapter"]], s.from || "chapters")}</select></div>
-    </div>
-    <label>Instruction</label><input data-k="instruction" value="${esc(s.instruction || "")}">
-    <div class="row"><button data-k="remove">Remove section</button></div>`;
-  row.querySelector('[data-k="remove"]').onclick = () => row.remove();
-  $("#b-sections").appendChild(row);
-}
-$("#b-add").onclick = () => addSection();
-
-$("#b-class").onchange = onClass;
-$("#b-subject").onchange = onSubject;
-$("#b-all").onclick = () => document.querySelectorAll("#b-chapters input").forEach(i => i.checked = true);
-$("#b-none").onclick = () => document.querySelectorAll("#b-chapters input").forEach(i => i.checked = false);
-
-$("#b-go").onclick = async () => {
-  const ticked = [...document.querySelectorAll("#b-chapters input:checked")].map(i => +i.value);
-  const rows = [...document.querySelectorAll("#b-sections .sec-row")];
-  if (!rows.length) return alert("Add at least one section.");
-  const bankSection = { mcq: "A", short: "B", long: "C" };
-  const sections = rows.map((row, i) => {
-    const v = k => row.querySelector(`[data-k="${k}"]`).value;
-    const from = v("from");
-    return {
-      code: String.fromCharCode(65 + i), title: v("title"), instruction: v("instruction") || null,
-      type: v("type"), count: +v("count"), form: v("form"), section: bankSection[v("type")],
-      max_chars: +row.dataset.maxChars || null,
-      chapters: from === "general" ? [0] : from === "all" ? null : ticked.filter(c => c !== 0),
-    };
-  });
-  if (sections.some(s => Array.isArray(s.chapters) && !s.chapters.length))
-    return alert("Tick at least one chapter (a section takes questions from the ticked chapters).");
-  const picked = entry($("#b-class").value, $("#b-subject").value);
-  const blueprint = {
-    language: picked.language,
-    header: { institute: "LIFE EDUCATION CENTRE", module: $("#b-module").value || null, class: $("#b-class").value,
-              subject: picked.subject, total_marks: +$("#b-marks").value || null, time: $("#b-time").value || null },
-    target_pages: +$("#b-pages").value || 2, sections,
-  };
-  busy(true, "Building the paper…");
-  try {
-    const p = await postJSON("/papers", { blueprint });
-    sessionStorage.setItem("warn:" + p.id, JSON.stringify(p.warnings));
-    location.hash = "papers/" + p.id;
-  } catch (e) { alert(e.message); } finally { busy(false); }
-};
 
 // ---- papers ----
 async function listPapers() {
-  $("#paper-detail").classList.add("hidden");
-  const el = $("#papers-list");
-  el.classList.remove("hidden");
   const rows = await api("/papers");
-  el.innerHTML = rows.length ? `<table><tr><th>Paper</th><th>Status</th><th>Versions</th><th>Made</th></tr>${rows.map(p => `
-    <tr class="click" data-id="${p.id}"><td>${esc(p.class)} ${esc(p.subject)}${p.module != null ? " · M" + esc(p.module) : ""}
-      ${p.overflow ? '<span class="chip bad">too long</span>' : ""}</td>
-      <td><span class="chip ${p.status === "approved" ? "ok" : "warn"}">${p.status}</span></td>
-      <td>${p.versions}</td><td class="muted">${new Date(p.created_at).toLocaleString()}</td></tr>`).join("")}</table>`
-    : `<p class="muted">No papers yet. Build one first.</p>`;
-  el.querySelectorAll("tr[data-id]").forEach(r => r.onclick = () => { location.hash = "papers/" + r.dataset.id; });
+  $("#papers-list").innerHTML = rows.length ? rows.map(p => `
+    <button class="list-item" data-id="${esc(p.id)}">
+      <span><b>${esc(p.class)} ${esc(p.subject)}</b>${p.module != null && p.module !== "" ? " · Module " + esc(p.module) : ""}
+        <br><span class="muted small">${new Date(p.created_at).toLocaleDateString()}</span></span>
+      <span class="chip ${p.status === "approved" ? "ok" : "warn"}">${p.status === "approved" ? "Approved" : "Draft"}</span>
+    </button>`).join("") : `<div class="card muted">No papers yet. Press "New paper" to make one.</div>`;
+  $$("#papers-list [data-id]").forEach(b => b.onclick = () => { location.hash = "paper/" + b.dataset.id; });
 }
 
-let currentPaper = null;
-async function openPaper(id) {
-  currentPaper = id;
-  $("#papers-list").classList.add("hidden");
-  $("#paper-detail").classList.remove("hidden");
-  const view = new PaperView($("#paper-view"), `/papers/${id}`);
-  await view.load();
-  const warn = JSON.parse(sessionStorage.getItem("warn:" + id) || "[]");
-  if (warn.length) $("#paper-view").insertAdjacentHTML("afterbegin", `<div class="banner warn">${warn.map(esc).join("<br>")}</div>`);
-  loadLinks();
+// ---- new paper: class -> subject -> chapters -> make ----
+const pick = { klass: null, label: null };
+function newPaper() {
+  const classes = CLASSES.filter(c => catalog[c]);
+  $("#n-class").innerHTML = classes.map(c => `<button type="button" data-c="${c}" class="${c === pick.klass ? "on" : ""}">${c}</button>`).join("");
+  $$("#n-class button").forEach(b => b.onclick = () => { pick.klass = b.dataset.c; pick.label = null; newPaper(); });
+  const subjects = pick.klass ? Object.keys(catalog[pick.klass]).sort() : [];
+  $("#n-subject").innerHTML = pick.klass ? subjects.map(s =>
+    `<button type="button" data-s="${esc(s)}" class="${s === pick.label ? "on" : ""}">${esc(s)}</button>`).join("")
+    : `<span class="muted">Choose a class first.</span>`;
+  $$("#n-subject button").forEach(b => b.onclick = () => { pick.label = b.dataset.s; newPaper(); });
+  const e = pick.klass && pick.label && catalog[pick.klass][pick.label];
+  $("#n-chapters-box").classList.toggle("hidden", !e);
+  $("#n-go").disabled = !e;
+  if (e) {
+    $("#n-chapters").innerHTML = e.chapters.map(c => `<label class="check"><input type="checkbox" value="${c.number}" ${c.number === 0 ? "" : "checked"}>
+      <span>${c.number === 0 ? "General (essays, letters, not from a lesson)" : c.number + ". " + esc(c.title || "")}</span></label>`).join("");
+  }
 }
-$("#back").onclick = () => { location.hash = "papers"; };
-
-async function loadLinks() {
-  const ls = await api(`/papers/${currentPaper}/links`);
-  $("#links").innerHTML = ls.map(l => `<div class="cand"><div class="row spread"><b>${esc(l.teacher)}</b>
-      ${l.revoked ? '<span class="chip bad">revoked</span>' : ""}</div>
-    <div class="muted" style="word-break:break-all">${esc(l.url)}</div>
-    ${l.revoked ? "" : `<div class="row" style="margin-top:6px">
-      <a class="btn primary" href="${esc(l.whatsapp)}" target="_blank" rel="noopener">Send on WhatsApp</a>
-      <button data-copy="${esc(l.url)}">Copy link</button>
-      <button class="danger" data-revoke="${l.id}">Revoke</button></div>`}</div>`).join("");
-  $("#links").querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => {
-    await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "Copied";
-  });
-  $("#links").querySelectorAll("[data-revoke]").forEach(b => b.onclick = async () => {
-    if (!confirm("Revoke this link? The teacher will no longer be able to open it.")) return;
-    await api(`/links/${b.dataset.revoke}`, { method: "DELETE" }); loadLinks();
-  });
-}
-$("#mklink").onclick = async () => {
-  const teacher = $("#teacher").value.trim();
-  if (!teacher) return alert("Write the teacher's name.");
-  await postJSON(`/papers/${currentPaper}/links`, { teacher });
-  $("#teacher").value = "";
-  loadLinks();
+$("#n-all").onclick = () => $$("#n-chapters input").forEach(i => (i.checked = true));
+$("#n-none").onclick = () => $$("#n-chapters input").forEach(i => (i.checked = false));
+$("#n-go").onclick = async () => {
+  const e = catalog[pick.klass][pick.label];
+  const chapters = $$("#n-chapters input:checked").map(i => +i.value);
+  if (!chapters.length) return toast("Tick at least one chapter.", true);
+  busy(true, "Making the paper…");
+  try {
+    const p = await postJSON("/papers/new", { class: pick.klass, subject: e.subject, language: e.language,
+      chapters, module: $("#n-module").value.trim() || null });
+    location.hash = "paper/" + p.id;
+  } catch (err) { toast(err.message, true); } finally { busy(false); }
 };
 
-// ---- flagged queue ----
-let fOffset = 0;
-const flagged = {};
-// Classes and subjects that have flagged questions, with counts (not the catalog,
-// which only counts approved questions).
-async function flaggedFilters() {
+// ---- one paper ----
+let current = null;
+async function openPaper(id) {
+  current = id;
+  const view = new PaperView($("#paper-view"), `/papers/${id}`, { menu: [
+    { label: "📤 Send to a teacher", run: () => shareSheet() },
+    { label: "⭐ Use this layout for new papers of this subject", run: v => saveDefault(v) },
+  ] });
+  const shareButton = p => $("#share").classList.toggle("hidden", p.status === "approved");
+  view.opts.onChange = shareButton;
+  $("#paper-view").innerHTML = `<p class="muted">Loading…</p>`;
+  try { shareButton(await view.load()); }
+  catch (e) { $("#paper-view").innerHTML = `<div class="banner bad">${esc(e.message)}</div>`; }
+}
+$("#share").onclick = () => shareSheet();
+
+async function saveDefault(view) {
+  const h = view.bp.header;
+  if (!confirm(`New ${h.class} ${h.subject} papers will start with this paper's sections, counts and marks. OK?`)) return;
+  try { await postJSON(`/papers/${current}/save-default`, {}); closeSheet(); toast(`Saved for new ${h.class} ${h.subject} papers`); }
+  catch (e) { toast(e.message, true); }
+}
+
+async function shareSheet() {
+  const body = openSheet("Send to a teacher", `
+    <p class="muted">The teacher gets a link. They can change and approve the paper from their phone, no sign-in needed.</p>
+    <label class="field">Teacher's name</label>
+    <div class="row"><input id="t-name" class="grow" style="width:auto" placeholder="e.g. Miss Ayesha">
+      <button class="primary" id="t-make">Make link</button></div>
+    <div id="t-links"></div>`);
+  const draw = async () => {
+    const ls = (await api(`/papers/${current}/links`)).filter(l => !l.revoked).reverse();
+    $("#t-links", body).innerHTML = ls.length ? `<h2>Links</h2>` + ls.map(l => `<div class="cand">
+      <b>${esc(l.teacher)}</b>
+      <div class="row"><a class="btn primary" href="${esc(l.whatsapp)}" target="_blank" rel="noopener">Send on WhatsApp</a>
+        <button data-copy="${esc(l.url)}">Copy link</button>
+        <button class="ghost danger" data-revoke="${esc(l.id)}">Stop link</button></div></div>`).join("") : "";
+    $$("[data-copy]", body).forEach(b => b.onclick = async () => {
+      try { await navigator.clipboard.writeText(b.dataset.copy); toast("Link copied"); }
+      catch { prompt("Copy this link:", b.dataset.copy); }
+    });
+    $$("[data-revoke]", body).forEach(b => b.onclick = async () => {
+      if (!confirm("Stop this link? The teacher will no longer be able to open it.")) return;
+      await api(`/links/${b.dataset.revoke}`, { method: "DELETE" }); draw();
+    });
+  };
+  $("#t-make", body).onclick = async () => {
+    const teacher = $("#t-name", body).value.trim();
+    if (!teacher) return toast("Write the teacher's name.", true);
+    try { await postJSON(`/papers/${current}/links`, { teacher }); $("#t-name", body).value = ""; draw(); }
+    catch (e) { toast(e.message, true); }
+  };
+  draw();
+}
+
+// ---- check questions: one at a time ----
+let queue = [], qTotal = 0, flaggedBy = {};
+async function countFlagged() {
   const stats = (await api("/questions/stats")).filter(r => r.status === "flagged");
-  const by = {};
-  stats.forEach(r => { by[r.class] ??= {}; by[r.class][r.subject] = (by[r.class][r.subject] || 0) + r.count; });
-  return by;
+  flaggedBy = {};
+  let n = 0;
+  stats.forEach(r => { (flaggedBy[r.class] ??= {})[r.subject] = (flaggedBy[r.class][r.subject] || 0) + r.count; n += r.count; });
+  $("#flag-count").textContent = n;
+  $("#flag-count").classList.toggle("hidden", !n);
 }
-let flaggedBy = {};
-async function fillFlaggedClasses() {
-  flaggedBy = await flaggedFilters();
-  const keep = $("#f-class").value;
-  $("#f-class").innerHTML = `<option value="">All</option>` + CLASSES.filter(c => flaggedBy[c])
-    .map(c => `<option value="${c}" ${c === keep ? "selected" : ""}>${c}</option>`).join("");
-  fillFlaggedSubjects();
+async function startCheck() {
+  await countFlagged();
+  const keepC = $("#f-class").value;
+  $("#f-class").innerHTML = `<option value="">All classes</option>` + CLASSES.filter(c => flaggedBy[c])
+    .map(c => `<option ${c === keepC ? "selected" : ""}>${c}</option>`).join("");
+  fillSubjects();
+  loadQueue();
 }
-function fillFlaggedSubjects() {
-  const keep = $("#f-subject").value;
-  const subs = Object.entries(flaggedBy[$("#f-class").value] || {}).sort();
-  $("#f-subject").innerHTML = `<option value="">All</option>` + subs.map(([s, n]) =>
+function fillSubjects() {
+  const keep = $("#f-subject").value, subs = Object.entries(flaggedBy[$("#f-class").value] || {}).sort();
+  $("#f-subject").innerHTML = `<option value="">All subjects</option>` + subs.map(([s, n]) =>
     `<option value="${esc(s)}" ${s === keep ? "selected" : ""}>${esc(s)} (${n})</option>`).join("");
 }
-$("#f-class").onchange = () => { fillFlaggedSubjects(); loadFlagged(true); };
-$("#f-subject").onchange = () => loadFlagged(true);
-$("#f-more").onclick = () => loadFlagged(false);
+$("#f-class").onchange = () => { fillSubjects(); loadQueue(); };
+$("#f-subject").onchange = () => loadQueue();
 
-async function loadFlagged(reset) {
-  if (reset) { fOffset = 0; $("#f-list").innerHTML = ""; }
-  const qs = new URLSearchParams({ status: "flagged", limit: 50, offset: fOffset });
+async function loadQueue() {
+  const qs = new URLSearchParams({ status: "flagged", limit: 50 });
   if ($("#f-class").value) qs.set("klass", $("#f-class").value);
   if ($("#f-subject").value) qs.set("subject", $("#f-subject").value);
   const res = await api("/questions?" + qs);
-  fOffset += res.items.length;
-  if (reset) $("#f-list").insertAdjacentHTML("beforeend", `<p class="muted">${res.total} flagged</p>`);
-  res.items.forEach(q => $("#f-list").insertAdjacentHTML("beforeend", flaggedCard(q)));
-  $("#f-more").classList.toggle("hidden", fOffset >= res.total);
-  wireFlagged();
+  queue = res.items; qTotal = res.total;
+  showNext();
 }
-
-function flaggedCard(q) {
-  flagged[q.id] = q;
-  return `<div class="card q" data-id="${esc(q.id)}" data-type="${esc(q.type)}">
-    <div class="muted">${esc(q.class)} ${esc(q.subject)} · ${meta(q)} · ${esc(q.source || "")}</div>
-    <div style="margin-top:6px">${questionHTML(q)}</div>
-    <div class="row actions">
-      <button class="ok" data-f="approved">Approve</button>
-      <button data-f="edit">Edit</button>
-      <button data-f="photo">Add figure</button>
-      <button class="danger" data-f="rejected">Reject</button>
-    </div><div class="panel hidden"></div></div>`;
-}
-
-function wireFlagged() {
-  document.querySelectorAll("#f-list .q").forEach(card => {
-    if (card.dataset.wired) return;
-    card.dataset.wired = 1;
-    const id = card.dataset.id, panel = $(".panel", card);
-    const done = (msg, cls) => { card.innerHTML = `<div class="banner ${cls}">${msg}</div>`; };
-    const patch = body => api(`/questions/${encodeURIComponent(id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    card.querySelectorAll("[data-f]").forEach(b => b.onclick = async () => {
-      const f = b.dataset.f;
-      if (f === "approved" || f === "rejected") {
-        try { await patch({ status: f }); done(f === "approved" ? "Approved: papers can use it now." : "Rejected.", f === "approved" ? "ok" : "bad"); }
-        catch (e) { alert(e.message); }
-      } else if (f === "edit") {
-        const stem = flagged[id].stem, opts = flagged[id].options || [];
-        panel.classList.remove("hidden");
-        panel.innerHTML = `<label>Question</label><textarea class="stem-in">${esc(stem)}</textarea>
-          ${card.dataset.type === "mcq" ? opts.map(o => `<input class="opt" value="${esc(o)}" style="margin-top:4px">`).join("") : ""}
-          <div class="row" style="margin-top:8px"><button class="primary save">Save and approve</button></div>`;
+function showNext() {
+  const q = queue[0];
+  if (!q) {
+    $("#f-card").innerHTML = qTotal ? `<div class="card">Loading more…</div>` : `<div class="banner ok">Nothing left to check here.</div>`;
+    if (qTotal) loadQueue();
+    return;
+  }
+  $("#f-card").innerHTML = `<p class="muted small">${qTotal} to check</p>
+    <div class="card">
+      <div class="muted small">${esc(q.class)} ${esc(q.subject)} · ${chapterLine(q)}</div>
+      <div class="paper" dir="${esc(q.dir || "ltr")}" lang="${esc(q.language)}" style="margin:8px 0"><div class="p-q"><div class="b">${questionHTML(q)}</div></div></div>
+      <div class="actions-list">
+        <button class="ok" data-f="approve">✓ Fine, use it in papers</button>
+        <button data-f="edit">✏️ Fix it, then use it</button>
+        <button data-f="photo">📷 Add the picture it needs</button>
+        <div class="pair"><button data-f="skip">Skip for now</button><button class="danger" data-f="reject">✕ Never use it</button></div>
+      </div>
+      <div id="f-panel"></div>
+    </div>`;
+  const patch = body => api(`/questions/${encodeURIComponent(q.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const next = msg => { queue.shift(); qTotal -= 1; toast(msg); countFlagged(); showNext(); };
+  const panel = $("#f-panel");
+  $$("[data-f]").forEach(b => b.onclick = async () => {
+    const f = b.dataset.f;
+    try {
+      if (f === "approve") { await patch({ status: "approved" }); next("Approved"); }
+      else if (f === "reject") { await patch({ status: "rejected" }); next("Won't be used"); }
+      else if (f === "skip") { queue.push(queue.shift()); showNext(); }
+      else if (f === "edit") {
+        panel.innerHTML = `<label class="field">Question</label><textarea class="stem-in" dir="auto">${esc(q.stem)}</textarea>
+          ${q.type === "mcq" ? (q.options || []).map(o => `<input class="opt" value="${esc(o)}" dir="auto" style="margin-top:6px">`).join("") : ""}
+          <button class="primary block big save" style="margin-top:10px">Save and use it</button>`;
         $(".save", panel).onclick = async () => {
-          const options = card.dataset.type === "mcq" ? [...panel.querySelectorAll(".opt")].map(i => i.value) : null;
-          try { await patch({ stem: $(".stem-in", panel).value, options, status: "approved" }); done("Saved and approved.", "ok"); }
-          catch (e) { alert(e.message); }
+          const options = q.type === "mcq" ? $$(".opt", panel).map(i => i.value) : null;
+          try { await patch({ stem: $(".stem-in", panel).value, options, status: "approved" }); next("Saved and approved"); }
+          catch (e) { toast(e.message, true); }
         };
       } else if (f === "photo") {
-        panel.classList.remove("hidden");
-        panel.innerHTML = `<input type="file" accept="image/jpeg,image/png,image/webp" class="file">
-          <div class="row" style="margin-top:8px"><button class="primary save">Upload</button></div>`;
+        panel.innerHTML = `<input type="file" accept="image/jpeg,image/png,image/webp" class="file" style="margin-top:10px">
+          <button class="primary block big save" style="margin-top:10px">Add picture</button>`;
         $(".save", panel).onclick = async () => {
           const file = $(".file", panel).files[0];
-          if (!file) return alert("Choose an image first.");
+          if (!file) return toast("Choose a picture first.", true);
           const fd = new FormData(); fd.append("file", file);
-          try {
-            const q = await api(`/questions/${encodeURIComponent(id)}/image`, { method: "POST", body: fd });
-            card.outerHTML = flaggedCard(q); wireFlagged();
-          } catch (e) { alert(e.message); }
+          try { queue[0] = await api(`/questions/${encodeURIComponent(q.id)}/image`, { method: "POST", body: fd }); toast("Picture added"); showNext(); }
+          catch (e) { toast(e.message, true); }
         };
       }
-    });
+    } catch (e) { toast(e.message, true); }
   });
 }
 

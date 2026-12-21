@@ -330,7 +330,7 @@ def set_compulsory(db: Session, paper: Paper, question_id: str, on: bool, by: st
     bp, selection = Blueprint.model_validate(paper.blueprint), _selection(paper)
     spec = _spec_of(bp, section_of(selection, question_id))
     spec.compulsory = [i for i in spec.compulsory if i != question_id] + ([question_id] if on else [])
-    return _relayout(db, paper, bp, selection, by, f"{question_id} {'compulsory' if on else 'not compulsory'}")
+    return _relayout(db, paper, bp, selection, by, f"made a question {'compulsory' if on else 'not compulsory'}")
 
 
 def move_question(db: Session, paper: Paper, question_id: str, step: int, by: str) -> tuple[PaperVersion, list[str]]:
@@ -346,7 +346,7 @@ def move_question(db: Session, paper: Paper, question_id: str, step: int, by: st
         raise ValueError("it is already at the " + ("end" if step > 0 else "start"))
     groups[at], groups[to] = groups[to], groups[at]
     selection[code] = [i for g in groups for i in g]
-    return _relayout(db, paper, bp, selection, by, f"moved {question_id} {'down' if step > 0 else 'up'}")
+    return _relayout(db, paper, bp, selection, by, f"moved a question {'down' if step > 0 else 'up'}")
 
 
 def restore(db: Session, paper: Paper, number: int, by: str) -> PaperVersion:
