@@ -1,21 +1,29 @@
 """A Cloudflare quick tunnel: makes the local server reachable from teachers' phones.
 
-`cloudflared tunnel --url http://127.0.0.1:<port>` needs no Cloudflare account and
-prints a random https://<words>.trycloudflare.com address. The address changes
-every time the tunnel starts, so links sent earlier stop working after a restart.
+A quick tunnel needs no Cloudflare account and gets a random
+https://<words>.trycloudflare.com address, which changes every time the tunnel
+starts, so links sent earlier stop working after a restart.
+
+We ask Cloudflare for the tunnel ourselves and then run cloudflared with it, instead
+of `cloudflared tunnel --url`: Cloudflare's tunnel service answers on two addresses,
+one of which does not respond from some networks, and cloudflared's own request
+waits on that one until it times out, while ours moves on to the next address.
 """
 
 from __future__ import annotations
 
+import json
 import os
-import re
 import shutil
 import subprocess
 import threading
+import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
-_URL = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
+from . import settings
+
+QUICK_TUNNEL_API = "https://api.trycloudflare.com/tunnel"
 _WINDOWS_PATHS = [Path(r"C:\Program Files (x86)\cloudflared\cloudflared.exe"),
                   Path(r"C:\Program Files\cloudflared\cloudflared.exe")]
 
@@ -30,41 +38,46 @@ def find_cloudflared() -> str:
     raise FileNotFoundError("cloudflared not found: winget install Cloudflare.cloudflared")
 
 
-def parse_line(line: str) -> tuple[str, str] | None:
-    """("url", address) or ("error", message) from one line of cloudflared's log."""
-    if "failed to request quick Tunnel" in line or " ERR " in line:
-        return "error", line.strip()
-    # cloudflared's own API host (api.trycloudflare.com) also shows up in its log
-    for m in _URL.finditer(line):
-        if not m.group(0).startswith("https://api."):
-            return "url", m.group(0)
-    return None
+def request_quick_tunnel(timeout: float = 20.0) -> dict:
+    """Ask Cloudflare for a quick tunnel: {"id", "hostname", "account_tag", "secret"}.
+    Each of the service's addresses gets `timeout` seconds before the next is tried."""
+    req = urllib.request.Request(QUICK_TUNNEL_API, data=b"", method="POST",
+                                 headers={"Content-Type": "application/json", "User-Agent": "qpg-tunnel"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        body = json.load(resp)
+    if not body.get("success"):
+        raise RuntimeError(f"Cloudflare refused a quick tunnel: {body.get('errors')}")
+    return body["result"]
+
+
+def is_connected(line: str) -> bool:
+    """cloudflared's log line once the tunnel is serving traffic."""
+    return "Registered tunnel connection" in line
 
 
 def _start_once(port: int, timeout: float) -> tuple[subprocess.Popen, str]:
+    t = request_quick_tunnel()
+    creds = settings.STORAGE_DIR / "tunnel-credentials.json"  # holds the tunnel secret; storage/ is not in git
+    creds.parent.mkdir(parents=True, exist_ok=True)
+    creds.write_text(json.dumps({"AccountTag": t["account_tag"], "TunnelSecret": t["secret"], "TunnelID": t["id"]}))
     proc = subprocess.Popen(
-        [find_cloudflared(), "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}"],
+        [find_cloudflared(), "tunnel", "--no-autoupdate", "run", "--credentials-file", str(creds),
+         "--url", f"http://127.0.0.1:{port}", t["id"]],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
     )
-    done = threading.Event()
-    url: list[str] = []
-    error: list[str] = []
+    connected = threading.Event()
 
     def read() -> None:  # keep draining the pipe for the tunnel's whole life
         assert proc.stdout is not None
         for line in proc.stdout:
-            if done.is_set():
-                continue
-            found = parse_line(line)
-            if found:
-                (url if found[0] == "url" else error).append(found[1])
-                done.set()
+            if not connected.is_set() and is_connected(line):
+                connected.set()
 
     threading.Thread(target=read, daemon=True).start()
-    if not done.wait(timeout) or not url:
+    if not connected.wait(timeout):
         proc.terminate()
-        raise RuntimeError(error[0] if error else "cloudflared did not report a tunnel address in time")
-    return proc, url[0]
+        raise RuntimeError("cloudflared did not connect the tunnel in time")
+    return proc, f"https://{t['hostname']}"
 
 
 def keep(port: int, on_address: Callable[[str], None], check_every: float = 15.0) -> Callable[[], None]:
@@ -80,7 +93,7 @@ def keep(port: int, on_address: Callable[[str], None], check_every: float = 15.0
         while not stopping.is_set():
             try:
                 proc, address = _start_once(port, timeout=60.0)
-            except (RuntimeError, OSError) as e:
+            except (RuntimeError, OSError, ValueError, KeyError) as e:
                 print(f"tunnel: not up yet ({e}); trying again in {wait:.0f}s")
                 stopping.wait(wait)
                 wait = min(wait * 2, 60.0)
