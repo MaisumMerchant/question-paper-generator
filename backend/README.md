@@ -29,9 +29,10 @@ uv run qpg serve --tunnel                          # same, reachable from phones
 | `QPG_DATABASE_URL` | `sqlite:///backend/qpg.db` | Use a Postgres/Supabase URL in production |
 | `QPG_STORAGE_DIR` | `backend/storage` | Rendered PDFs, and question images (`image` paths are relative to it) |
 | `QPG_EDITIONS_FILE` | `config/subject_editions.yaml` | New-book cutoff year (per subject if needed) |
+| `QPG_PRESETS_FILE` | `config/paper_presets.yaml` | Sections the dashboard fills in per subject (read on every request: edit and reload) |
 | `QPG_GTK_BIN` | `C:\msys64\ucrt64\bin` | Pango DLLs on Windows |
 | `QPG_PUBLIC_URL` | `http://127.0.0.1:8000` | Address teachers open; review links are built on it |
-| `QPG_ARCHIVE_DIR` | `storage/approved` | Approved papers' final PDFs, in class folders. A Google Drive for Desktop folder archives straight into Drive |
+| `QPG_ARCHIVE_DIR` | `storage/approved` | Approved papers' final PDFs, in class folders |
 | `QPG_ADMIN_KEY` | generated in `storage/admin-key.txt` | Unlocks the dashboard and admin API |
 | `QPG_SECRET` | generated in `storage/link-secret.txt` | Signs review links; changing it invalidates every link |
 
@@ -52,9 +53,9 @@ uv run qpg serve --tunnel                          # same, reachable from phones
 
    Normalization unifies Arabic and Urdu letter forms (yeh, kaf, heh), strips diacritics, and converts Urdu digits. Similarity is a TF-IDF cosine over character n-grams with IDF from the pool, so shared exam boilerplate ("with the help of a neat labelled diagram") does not make different questions look alike. The thresholds sit above the blueprint's 0.78 / 0.90 because n-grams score same-frame questions higher than semantic embeddings would. A multilingual embedding backend (pgvector) can replace the n-grams later under the same rules.
 
-**Build** (`builder.py`). A blueprint ([example](examples/blueprint-xi-physics.yaml)) lists sections by type, count and chapters. The builder takes only approved questions, at most one per cluster in the whole paper, visits chapters round-robin, and favours questions seen in more and more recent exams. The seed makes it reproducible. `swap` replaces one question, preferring the same chapter and an unused cluster.
+**Build** (`builder.py`). A blueprint ([example](examples/blueprint-xi-physics.yaml)) lists sections by type, count and chapters. The builder takes only approved questions, at most one per cluster in the whole paper, visits chapters round-robin, and favours questions seen in more and more recent exams. The seed makes it reproducible. A section can also set `form` (`question`: no fill-in-the-blanks, `blank`: only those, `any`) and `max_chars` (leave out longer items, e.g. whole cloze passages). `swap` replaces one question, preferring the same chapter and an unused cluster.
 
-**Render** (`render/`). One locked template: centered underlined header, Total Marks left and Total time right, no rules, no name box, no footers. Questions never split across pages, and nothing forces Section B onto page 2. The engine binary-searches font sizes from 11.8pt down to 10pt for the largest that fits `target_pages`. If 10pt still overflows, the paper is rendered at 10pt on more pages and flagged `overflow`. Fonts are bundled: Arimo (English), Noto Nastaliq Urdu, Noto Naskh Arabic (Sindhi, Arabic). Markup in question text: `x^2`, `x^{-1}`, `H_2O`, `H_{2}SO_{4}`.
+**Render** (`render/`). One locked template: centered underlined header, Total Marks left and Total time right, no rules, no name box, no footers. Questions never split across pages, and nothing forces Section B onto page 2. The engine binary-searches font sizes from 11.8pt down to 10pt for the largest that fits `target_pages`. If 10pt still overflows, a compact layout (tighter line spacing, more MCQ options per row) is tried; only if that overflows too is the paper rendered on more pages and flagged `overflow`. The build adds a note when the last page is under 65% full at 11.8pt, or the paper fits on fewer pages than asked. Urdu and Sindhi papers print their header, totals, question numbers (سوال 1:) and options (الف/ب/ج/د) in their own language; a couplet (two halves split by `---` or a tab) prints as a centred two-column line. Fonts are bundled: Arimo (English), Noto Nastaliq Urdu, Noto Naskh Arabic (Sindhi, Arabic). Markup in question text: `x^2`, `x^{-1}`, `H_2O`, `H_{2}SO_{4}`.
 
 **Print** (`render/impose.py`). Each A4 page becomes an A4 landscape sheet with the page twice, side by side: `[P1 | P1]`, `[P2 | P2]`. Cut down the middle.
 
@@ -63,9 +64,10 @@ Every render is a new `PaperVersion`, with both PDFs stored under `storage/paper
 ## Dashboard and review links
 
 - `/admin` is the dashboard. Open the address `qpg serve` prints once; the key is then kept in a cookie.
-  - **Build:** pick class, subject, module, chapters and counts.
+  - **Build:** pick class, subject, module and chapters; the sections are filled in from `config/paper_presets.yaml` (by "<class> <subject>", "<subject> (<language>)", "<subject>", then "default") and can be changed, added or removed. A section takes questions from the ticked chapters, from chapter 0 "General" (essays, letters, unplaced past-paper questions) or from every chapter.
   - **Papers:** each paper's pages, PDFs and history. Create a review link per teacher, then "Send on WhatsApp" opens WhatsApp with the message ready.
-  - **Flagged:** approve, edit, attach a figure or reject questions held out of papers.
+  - **Flagged:** approve, edit, attach a figure or reject questions held out of papers; filter by class and subject (with counts).
+  - The top line shows the address review links use, and warns while the tunnel is down.
 - `/r/<link>` is a teacher's page: no login, made for phones.
   - It shows the paper's pages as images.
   - Per question: swap (choose from same-chapter questions that duplicate nothing in the paper, or "pick one for me"), fix a typo, write their own question, or add a photo. Then approve.
@@ -75,7 +77,8 @@ Every render is a new `PaperVersion`, with both PDFs stored under `storage/paper
 - A link is signed and can be revoked. It can't reach anything but its own paper.
 - Teachers reach this PC through `qpg serve --tunnel`. It needs `cloudflared` (`winget install Cloudflare.cloudflared`) but no Cloudflare account.
   - Links work only while the server runs.
-  - The address changes on every start, so links sent before a restart stop working. Create fresh ones from the dashboard.
+  - The address changes on every start. The server doesn't wait for the tunnel: it is requested in the background, retried (10s, doubling to 60s) and restarted if cloudflared exits. Links are signed independently of the address, so the Papers tab's WhatsApp button re-sends the same link at the new address.
+  - We request the quick tunnel from `api.trycloudflare.com` ourselves and run `cloudflared tunnel run` with it, because cloudflared's own request timed out on this network. The tunnel's credentials go to `storage/tunnel-credentials.json`.
   - A fixed address needs a named tunnel: a Cloudflare account and a domain.
 
 ## API
@@ -85,8 +88,10 @@ Admin routes need the `X-Admin-Key` header, or the dashboard's cookie.
 | Method | Path | |
 |---|---|---|
 | POST | `/questions/import` | list of question records → import report |
-| GET | `/questions` | filter by `klass`, `subject`, `chapter`, `status`; `limit`, `offset` → `{total, items}` |
+| GET | `/questions` | filter by `klass`, `subject`, `language`, `chapter`, `status`; `limit`, `offset` → `{total, items}` |
 | GET | `/questions/stats` | counts per class / subject / type / status |
+| GET | `/presets` | the section presets from `QPG_PRESETS_FILE` |
+| GET | `/status` | `{public_url, local_only}`: the address review links use |
 | GET | `/catalog` | class → subject → language and chapters with approved counts per type (a subject in two languages is listed as e.g. "PST (Urdu)") |
 | PATCH | `/questions/{id}` | fix `stem` / `options`, set `status` (approved, flagged, rejected) |
 | POST | `/questions/{id}/image` | attach a figure (multipart `file`) |
@@ -140,5 +145,5 @@ Results go to `data/extracted/<key>/pNNNN.json` (and `cNNNN.json` for a book's c
 
 ## Not built yet
 
-- Hosting so teachers can reach the links, Urdu / Islamiat / Sindhi banks, and the WhatsApp bot (Phase 3). See [docs/plan.md](../docs/plan.md).
+- The WhatsApp bot (Phase 3), and a fixed address for review links (needs a Cloudflare account and a domain). Known issues are listed in [docs/plan.md](../docs/plan.md).
 - pgvector embeddings in place of character n-grams (optional).
