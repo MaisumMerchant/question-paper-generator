@@ -88,7 +88,6 @@ async function start() {
   $("#app").classList.remove("hidden");
   const classes = CLASSES.filter(c => catalog[c]);
   fill($("#b-class"), classes);
-  $("#f-class").innerHTML = `<option value="">All</option>` + classes.map(c => `<option>${c}</option>`).join("");
   onClass();
   route();
 }
@@ -106,7 +105,7 @@ function route() {
   const [tab, id] = (location.hash.slice(1) || "build").split("/");
   show(tab);
   if (tab === "papers") id ? openPaper(id) : listPapers();
-  if (tab === "flagged") loadFlagged(true);
+  if (tab === "flagged") fillFlaggedClasses().then(() => loadFlagged(true));
 }
 
 // ---- build ----
@@ -246,11 +245,29 @@ $("#mklink").onclick = async () => {
 // ---- flagged queue ----
 let fOffset = 0;
 const flagged = {};
-$("#f-class").onchange = () => {
-  const subs = Object.keys(catalog[$("#f-class").value] || {}).sort();
-  $("#f-subject").innerHTML = `<option value="">All</option>` + subs.map(s => `<option>${esc(s)}</option>`).join("");
-  loadFlagged(true);
-};
+// Classes and subjects that have flagged questions, with counts (not the catalog,
+// which only counts approved questions).
+async function flaggedFilters() {
+  const stats = (await api("/questions/stats")).filter(r => r.status === "flagged");
+  const by = {};
+  stats.forEach(r => { by[r.class] ??= {}; by[r.class][r.subject] = (by[r.class][r.subject] || 0) + r.count; });
+  return by;
+}
+let flaggedBy = {};
+async function fillFlaggedClasses() {
+  flaggedBy = await flaggedFilters();
+  const keep = $("#f-class").value;
+  $("#f-class").innerHTML = `<option value="">All</option>` + CLASSES.filter(c => flaggedBy[c])
+    .map(c => `<option value="${c}" ${c === keep ? "selected" : ""}>${c}</option>`).join("");
+  fillFlaggedSubjects();
+}
+function fillFlaggedSubjects() {
+  const keep = $("#f-subject").value;
+  const subs = Object.entries(flaggedBy[$("#f-class").value] || {}).sort();
+  $("#f-subject").innerHTML = `<option value="">All</option>` + subs.map(([s, n]) =>
+    `<option value="${esc(s)}" ${s === keep ? "selected" : ""}>${esc(s)} (${n})</option>`).join("");
+}
+$("#f-class").onchange = () => { fillFlaggedSubjects(); loadFlagged(true); };
 $("#f-subject").onchange = () => loadFlagged(true);
 $("#f-more").onclick = () => loadFlagged(false);
 
@@ -258,8 +275,7 @@ async function loadFlagged(reset) {
   if (reset) { fOffset = 0; $("#f-list").innerHTML = ""; }
   const qs = new URLSearchParams({ status: "flagged", limit: 50, offset: fOffset });
   if ($("#f-class").value) qs.set("klass", $("#f-class").value);
-  const picked = entry($("#f-class").value, $("#f-subject").value);
-  if (picked) { qs.set("subject", picked.subject); qs.set("language", picked.language); }
+  if ($("#f-subject").value) qs.set("subject", $("#f-subject").value);
   const res = await api("/questions?" + qs);
   fOffset += res.items.length;
   if (reset) $("#f-list").insertAdjacentHTML("beforeend", `<p class="muted">${res.total} flagged</p>`);
