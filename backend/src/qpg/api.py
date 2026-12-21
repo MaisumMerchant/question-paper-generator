@@ -390,6 +390,13 @@ def question_stats(db: Session = Depends(get_db)) -> list[dict]:
 LANGUAGE_NAMES = {"en": "English", "ur": "Urdu", "sd": "Sindhi", "ar": "Arabic"}
 
 
+@admin.get("/status")
+def status() -> dict:
+    """The address review links use right now; local-only until a tunnel is up."""
+    url = settings.PUBLIC_URL
+    return {"public_url": url, "local_only": url.startswith(("http://127.", "http://localhost"))}
+
+
 @admin.get("/presets")
 def presets() -> dict:
     """Paper layouts per subject (config/paper_presets.yaml), read fresh so edits apply at once."""

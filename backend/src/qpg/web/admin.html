@@ -18,6 +18,7 @@
   </div>
 
   <div id="app" class="hidden">
+    <div id="status" class="muted" style="margin-bottom:8px"></div>
     <div class="tabs">
       <button data-tab="build" class="on">Build</button>
       <button data-tab="papers">Papers</button>
@@ -86,10 +87,19 @@ async function start() {
   try { [catalog, presets] = await Promise.all([api("/catalog"), api("/presets")]); }
   catch (e) { if (e.status === 401) { $("#login").classList.remove("hidden"); return; } throw e; }
   $("#app").classList.remove("hidden");
+  showStatus();
+  setInterval(showStatus, 30000);
   const classes = CLASSES.filter(c => catalog[c]);
   fill($("#b-class"), classes);
   onClass();
   route();
+}
+
+async function showStatus() {
+  const s = await api("/status");
+  $("#status").innerHTML = s.local_only
+    ? `<span class="chip bad">Teachers can't open review links yet</span> the tunnel isn't up; links work only on this PC for now.`
+    : `Review links go to <b>${esc(s.public_url)}</b>. After a restart this address changes: send open links again from the Papers tab.`;
 }
 
 $("#key-go").onclick = () => { location.href = "/admin?key=" + encodeURIComponent($("#key").value.trim()); };
