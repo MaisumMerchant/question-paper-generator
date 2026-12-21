@@ -89,7 +89,7 @@
               {% endfor %}
             {% endif %}
             {% if q.options %}
-              {% set cols = q.options | option_columns %}
+              {% set cols = q.options | option_columns(compact) %}
               <table class="opts">
                 {% for row in q.options | batch(cols) %}
                   <tr>{% for opt in row %}<td>{{ opt.label }} {{ opt.text | fmt }}</td>{% endfor %}</tr>

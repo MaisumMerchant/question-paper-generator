@@ -105,11 +105,13 @@ def num(x: float | int | None) -> str:
     return str(int(x)) if float(x).is_integer() else f"{x:g}"
 
 
-def option_columns(options: list[dict]) -> int:
+def option_columns(options: list[dict], compact: bool = False) -> int:
+    """Options per row: four short ones side by side, else two, else one each.
+    The compact layout (used only when a paper would not fit otherwise) packs more per row."""
     longest = max((len(o["text"]) for o in options), default=0)
-    if longest <= 16:
+    if longest <= (24 if compact else 16):
         return 4
-    if longest <= 38:
+    if longest <= (60 if compact else 38):
         return 2
     return 1
 
@@ -126,6 +128,7 @@ class RenderResult:
     pages: int
     last_page_fill: float
     overflow: bool
+    compact: bool = False  # tighter spacing and wider option rows were needed to fit
 
 
 def _sections(bp: Blueprint, selection: dict[str, list[str]], questions: dict[str, Question]) -> list[dict]:
@@ -159,7 +162,8 @@ def _sections(bp: Blueprint, selection: dict[str, list[str]], questions: dict[st
     return out
 
 
-def to_html(bp: Blueprint, selection: dict[str, list[str]], questions: dict[str, Question], font_pt: float) -> str:
+def to_html(bp: Blueprint, selection: dict[str, list[str]], questions: dict[str, Question], font_pt: float,
+            compact: bool = False) -> str:
     lang = bp.language
     return _env.get_template("paper.html.j2").render(
         lang=lang,
@@ -169,9 +173,10 @@ def to_html(bp: Blueprint, selection: dict[str, list[str]], questions: dict[str,
         sections=_sections(bp, selection, questions),
         font_pt=font_pt,
         font_stack=_FONT_STACKS.get(lang, _FONT_STACKS["en"]),
-        line_height=1.32,
-        line_height_nastaliq=1.9,
-        gap=round(0.32 * font_pt / MAX_PT, 3),
+        compact=compact,
+        line_height=1.24 if compact else 1.32,
+        line_height_nastaliq=1.75 if compact else 1.9,
+        gap=round((0.18 if compact else 0.32) * font_pt / MAX_PT, 3),
         fonts=FONTS_DIR.as_uri(),
     )
 
@@ -192,33 +197,43 @@ def _layout(html_str: str) -> "weasyprint.Document":
     return weasyprint.HTML(string=html_str, base_url=str(settings.STORAGE_DIR)).render()
 
 
-def render(bp: Blueprint, selection: dict[str, list[str]], questions: dict[str, Question]) -> RenderResult:
-    target = bp.target_pages
-    cache: dict[float, "weasyprint.Document"] = {}
-
-    def doc_at(pt: float) -> "weasyprint.Document":
-        if pt not in cache:
-            cache[pt] = _layout(to_html(bp, selection, questions, pt))
-        return cache[pt]
-
-    # Page count only grows with font size, so binary-search the size list
-    # (largest first) for the first size that fits.
+def _fit(target: int, pages_at) -> float | None:
+    """Largest size in FONT_SIZES whose layout has at most `target` pages, or None.
+    Page count only grows with font size, so binary-search the list (largest first)."""
+    if pages_at(FONT_SIZES[0]) <= target:
+        return FONT_SIZES[0]
+    if pages_at(FONT_SIZES[-1]) > target:
+        return None
     lo, hi = 0, len(FONT_SIZES) - 1
-    best: float | None = None
-    if len(doc_at(FONT_SIZES[0]).pages) <= target:
-        best = FONT_SIZES[0]
-    elif len(doc_at(FONT_SIZES[-1]).pages) <= target:
-        while lo < hi:
-            mid = (lo + hi) // 2
-            if len(doc_at(FONT_SIZES[mid]).pages) <= target:
-                hi = mid
-            else:
-                lo = mid + 1
-        best = FONT_SIZES[lo]
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if pages_at(FONT_SIZES[mid]) <= target:
+            hi = mid
+        else:
+            lo = mid + 1
+    return FONT_SIZES[lo]
 
+
+def render(bp: Blueprint, selection: dict[str, list[str]], questions: dict[str, Question]) -> RenderResult:
+    """Normal layout at the largest size that fits; if even MIN_PT is too long, the
+    compact layout (tighter spacing, more options per row); if that is too long too,
+    MIN_PT on as many pages as it takes, flagged `overflow`."""
+    target = bp.target_pages
+    cache: dict[tuple[float, bool], "weasyprint.Document"] = {}
+
+    def doc_at(pt: float, compact: bool = False) -> "weasyprint.Document":
+        if (pt, compact) not in cache:
+            cache[(pt, compact)] = _layout(to_html(bp, selection, questions, pt, compact))
+        return cache[(pt, compact)]
+
+    compact = False
+    best = _fit(target, lambda pt: len(doc_at(pt).pages))
+    if best is None:
+        compact = True
+        best = _fit(target, lambda pt: len(doc_at(pt, True).pages))
     overflow = best is None
     pt = MIN_PT if overflow else best
-    doc = doc_at(pt)  # type: ignore[arg-type]
+    doc = doc_at(pt, compact)  # type: ignore[arg-type]
     review = doc.write_pdf()
     return RenderResult(
         review_pdf=review,
@@ -227,4 +242,5 @@ def render(bp: Blueprint, selection: dict[str, list[str]], questions: dict[str, 
         pages=len(doc.pages),
         last_page_fill=round(_last_page_fill(doc), 3),
         overflow=overflow,
+        compact=compact,
     )

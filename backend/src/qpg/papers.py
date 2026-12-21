@@ -101,8 +101,24 @@ def create(db: Session, blueprint: dict | Blueprint, seed: int | None = None) ->
     paper = Paper(blueprint=bp.model_dump(by_alias=True), seed=seed)
     db.add(paper)
     db.flush()
-    _render_version(db, paper, built.selection, note="generated")
-    return paper, built.warnings
+    version = _render_version(db, paper, built.selection, note="generated")
+    return paper, built.warnings + layout_notes(version, bp.target_pages)
+
+
+MIN_LAST_PAGE_FILL = 0.65  # the blueprint's "balanced bottom fill" on the last page
+
+
+def layout_notes(version: PaperVersion, target_pages: int) -> list[str]:
+    """What the admin should know about how the paper came out on paper."""
+    from .render.engine import MAX_PT
+
+    if version.overflow:
+        return [f"Too long for {target_pages} page(s) even at the smallest font: it takes {version.pages}. "
+                "Remove a question or two, or allow another page."]
+    if version.pages == target_pages and version.font_pt >= MAX_PT and version.last_page_fill < MIN_LAST_PAGE_FILL:
+        return [f"The last page is only {version.last_page_fill:.0%} full at the largest font: "
+                "add a question or two so the paper fills its pages."]
+    return []
 
 
 def swap_question(db: Session, paper: Paper, question_id: str, replacement_id: str | None = None,

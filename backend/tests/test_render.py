@@ -41,7 +41,7 @@ def test_paper_fits_two_pages_with_section_b_on_page_one(db, policy):
     # Few MCQs: Section A leaves room, so Section B must start on page 1.
     paper, warnings = papers.create(db, blueprint(mcq=5, short=8, long=3), seed=5)
     v = paper.latest
-    assert not warnings and not v.overflow
+    assert not [w for w in warnings if "full at the largest font" not in w] and not v.overflow
     assert v.pages <= 2 and engine.MIN_PT <= v.font_pt <= engine.MAX_PT
 
     page1 = R(v.review_pdf).pages[0].extract_text()
@@ -113,3 +113,23 @@ def test_urdu_paper_header_and_numbering():
     assert head == {"module": "ماڈیول نمبر 3", "klass": "جماعت یازدہم — اردو", "marks": "کل نمبر: 50",
                     "time": "کل وقت: 2 گھنٹے"}
     assert engine.LABELS["ur"]["q"].format(n=2) == "سوال 2:"
+
+
+def test_layout_notes_for_short_and_long_papers():
+    from types import SimpleNamespace
+
+    from qpg.papers import layout_notes
+
+    short = SimpleNamespace(overflow=False, pages=2, font_pt=engine.MAX_PT, last_page_fill=0.25)
+    assert "25% full" in layout_notes(short, 2)[0]
+    fine = SimpleNamespace(overflow=False, pages=2, font_pt=11.0, last_page_fill=0.4)
+    assert layout_notes(fine, 2) == []  # font already shrunk: the page is as full as it gets
+    long = SimpleNamespace(overflow=True, pages=3, font_pt=engine.MIN_PT, last_page_fill=0.3)
+    assert "takes 3" in layout_notes(long, 2)[0]
+
+
+def test_compact_layout_packs_more_options_per_row():
+    opts = [{"text": "a fairly long option text"}] * 4  # 25 characters
+    assert engine.option_columns(opts) == 2 and engine.option_columns(opts, compact=True) == 2
+    opts = [{"text": "twenty-character opt"}] * 4
+    assert engine.option_columns(opts) == 2 and engine.option_columns(opts, compact=True) == 4
