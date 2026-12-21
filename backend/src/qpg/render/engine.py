@@ -153,7 +153,7 @@ def _sections(bp: Blueprint, selection: dict[str, list[str]], questions: dict[st
                 "questions": qs,
                 # Per-question marks only when they differ inside the section.
                 "show_marks": spec.type != "mcq" and len(marks) > 1,
-                "number": "{n}." if spec.type == "mcq" else LABELS.get(bp.language, LABELS["en"])["q"],
+                "number": "{n}." if spec.type == "mcq" or spec.form == "blank" else LABELS.get(bp.language, LABELS["en"])["q"],
             }
         )
     return out

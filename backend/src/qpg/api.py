@@ -15,6 +15,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Literal
 
+import yaml
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from pydantic import BaseModel
@@ -106,7 +107,7 @@ def _paper_out(db: Session, p: Paper, base: str, warnings: list[str] | None = No
             "page_images": [f"{base}/pages/{n}.png?v={v.number}" for n in range(1, (v.pages or 0) + 1)],
         }
         out["sections"] = [
-            {"code": s.code, "title": s.title, "type": s.type,
+            {"code": s.code, "title": s.title, "type": s.type, "objective": s.type == "mcq" or s.form == "blank",
              "questions": [_question_out(db.get(Question, i)) for i in v.selection.get(s.code, [])]}
             for s in bp.sections
         ]
@@ -239,14 +240,14 @@ def admin_page(key: str | None = None) -> Response:
         resp = RedirectResponse("/admin", status_code=303)
         resp.set_cookie(ADMIN_COOKIE, key, httponly=True, samesite="lax", max_age=180 * 24 * 3600)
         return resp
-    return FileResponse(WEB_DIR / "admin.html")
+    return FileResponse(WEB_DIR / "admin.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/r/{token}")
 def review_page(token: str, db: Session = Depends(get_db)) -> FileResponse:
     if links.resolve(db, token) is None:
         return FileResponse(WEB_DIR / "expired.html", status_code=404)
-    return FileResponse(WEB_DIR / "review.html")
+    return FileResponse(WEB_DIR / "review.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/static/{name}")
@@ -254,7 +255,9 @@ def static(name: str) -> FileResponse:
     path = WEB_DIR / name
     if path.suffix not in {".css", ".js"} or path.parent != WEB_DIR or not path.is_file():
         raise HTTPException(404)
-    return FileResponse(path)
+    # "no-cache": browsers keep the file but check for a newer one (ETag), so an
+    # update reaches teachers' phones on their next visit.
+    return FileResponse(path, headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/images/{name}")
@@ -385,6 +388,12 @@ def question_stats(db: Session = Depends(get_db)) -> list[dict]:
 
 
 LANGUAGE_NAMES = {"en": "English", "ur": "Urdu", "sd": "Sindhi", "ar": "Arabic"}
+
+
+@admin.get("/presets")
+def presets() -> dict:
+    """Paper layouts per subject (config/paper_presets.yaml), read fresh so edits apply at once."""
+    return yaml.safe_load(settings.PRESETS_FILE.read_text(encoding="utf-8")) or {}
 
 
 @admin.get("/catalog")

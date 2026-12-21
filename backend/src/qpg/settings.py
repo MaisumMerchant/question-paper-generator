@@ -47,7 +47,8 @@ def admin_key() -> str:
     return _secret("QPG_ADMIN_KEY", "admin-key.txt")
 
 
-EDITIONS_FILE =Path(os.environ.get("QPG_EDITIONS_FILE", CONFIG_DIR / "subject_editions.yaml"))
+PRESETS_FILE = Path(os.environ.get("QPG_PRESETS_FILE", CONFIG_DIR / "paper_presets.yaml"))
+EDITIONS_FILE = Path(os.environ.get("QPG_EDITIONS_FILE", CONFIG_DIR / "subject_editions.yaml"))
 
 # Windows has no Pango; WeasyPrint loads it from MSYS2 (see README).
 GTK_BIN = os.environ.get("QPG_GTK_BIN", r"C:\msys64\ucrt64\bin")

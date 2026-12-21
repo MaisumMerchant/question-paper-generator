@@ -35,10 +35,11 @@ async function api(url, opts = {}) {
 const postJSON = (url, body) => api(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 const LABELS = ["(a)", "(b)", "(c)", "(d)", "(e)", "(f)"];
+const RTL_LABELS = ["(الف)", "(ب)", "(ج)", "(د)", "(ہ)", "(و)"];  // as on the PDF
 
 function questionHTML(q) {
   const opts = q.options?.length
-    ? `<ol class="opts">${q.options.map((o, i) => `<li>${LABELS[i] || ""} ${fmt(o)}</li>`).join("")}</ol>` : "";
+    ? `<ol class="opts">${q.options.map((o, i) => `<li>${(q.dir === "rtl" ? RTL_LABELS : LABELS)[i] || ""} ${fmt(o)}</li>`).join("")}</ol>` : "";
   const parts = q.parts?.length
     ? `<div>${q.parts.map(p => `<div>${esc(p.label)} ${fmt(p.text)}</div>`).join("")}</div>` : "";
   const fig = q.image ? `<img class="fig" src="${esc(q.image)}" alt="figure">` : "";
@@ -99,7 +100,7 @@ class PaperView {
         <h2>${esc(s.title)}</h2>
         ${s.questions.map((q, i) => `
           <div class="card q" data-id="${esc(q.id)}" data-type="${esc(q.type)}">
-            <div><span class="num">${s.type === "mcq" ? i + 1 + "." : (q.dir === "rtl" ? "سوال " + (i + 1) + ":" : "Q." + (i + 1))}</span>${questionHTML(q)}</div>
+            <div><span class="num">${s.objective ? i + 1 + "." : (q.dir === "rtl" ? "سوال " + (i + 1) + ":" : "Q." + (i + 1))}</span>${questionHTML(q)}</div>
             <div class="muted" style="margin-top:6px">${meta(q)}</div>
             ${locked ? "" : `<div class="row actions">
               <button data-act="swap">Swap</button>

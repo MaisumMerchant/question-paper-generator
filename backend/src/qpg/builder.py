@@ -11,6 +11,7 @@ Rules:
 from __future__ import annotations
 
 import random
+import re
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -42,6 +43,9 @@ class SectionSpec(BaseModel):
     section: str | None = None  # restrict to bank section (defaults to code)
     tags_any: list[str] | None = None  # e.g. ["PE,PM"]; None = no filter
     marks_each: float | None = None  # overrides the bank's marks when shown
+    # "question": no fill-in-the-blank items (e.g. a science short-question section);
+    # "blank": fill-in-the-blank items only (an objective section); "any": both.
+    form: Literal["question", "blank", "any"] = "any"
 
 
 class Blueprint(BaseModel):
@@ -63,6 +67,14 @@ def _weight(q: Question, newest_year: int) -> float:
     return 1.0 + len(years) + recent
 
 
+_BLANK = re.compile(r"_{3,}|\.{5,}|…{2,}")
+
+
+def is_blank(q: Question) -> bool:
+    """A fill-in-the-blank item: the stem has a gap to write in."""
+    return bool(_BLANK.search(q.stem or ""))
+
+
 def _pool(db: Session, bp: Blueprint, spec: SectionSpec) -> list[Question]:
     stmt = select(Question).where(
         Question.status == "approved",
@@ -78,6 +90,8 @@ def _pool(db: Session, bp: Blueprint, spec: SectionSpec) -> list[Question]:
     if spec.tags_any:
         wanted = set(spec.tags_any)
         rows = [r for r in rows if not r.group_tags or wanted & set(r.group_tags)]
+    if spec.type != "mcq" and spec.form != "any":
+        rows = [r for r in rows if is_blank(r) == (spec.form == "blank")]
     return rows
 
 

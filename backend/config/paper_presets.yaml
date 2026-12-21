@@ -1,0 +1,69 @@
+# Paper layouts the dashboard fills in when a subject is picked. Every field can
+# still be changed on the Build tab before the paper is made.
+#
+# A preset is chosen by "<subject>" or "<subject> (<language>)", else "default".
+# Each section:
+#   title, instruction   printed on the paper
+#   type                 mcq | short | long
+#   count                how many questions to pick
+#   form                 any | question (no fill-in-the-blank items) | blank (fill-in-the-blank only)
+#   from                 chapters (the ticked chapters) | general (chapter 0: essays, letters,
+#                        couplets and verses not tied to a lesson) | all
+# header: total_marks, time
+
+default:
+  header: {total_marks: 50, time: 2 hours}
+  sections:
+    - {title: "SECTION 'A' (MCQs)", instruction: Choose the correct answer., type: mcq, count: 12, form: any, from: chapters}
+    - {title: "SECTION 'B' (Short Questions)", instruction: Attempt any 5 questions. Each question carries 4 marks., type: short, count: 8, form: question, from: chapters}
+    - {title: "SECTION 'C' (Detailed Questions)", instruction: Attempt any 2 questions., type: long, count: 3, form: any, from: chapters}
+
+English:
+  header: {total_marks: 50, time: 2 hours}
+  sections:
+    - {title: "SECTION 'A' (MCQs)", instruction: Choose the correct answer., type: mcq, count: 10, form: any, from: chapters}
+    - {title: "SECTION 'B' (Short Questions)", instruction: Answer any 5 questions., type: short, count: 8, form: question, from: chapters}
+    - {title: "SECTION 'C' (Grammar)", instruction: Do as directed., type: short, count: 6, form: blank, from: chapters}
+    - {title: "SECTION 'D' (Detailed Questions)", instruction: Attempt any 2 questions., type: long, count: 3, form: any, from: chapters}
+
+PST (English):
+  header: {total_marks: 50, time: 2 hours}
+  sections:
+    - {title: "SECTION 'A' (Fill in the blanks)", instruction: Fill in the blanks., type: short, count: 10, form: blank, from: chapters}
+    - {title: "SECTION 'B' (Short Questions)", instruction: Attempt any 5 questions., type: short, count: 8, form: question, from: chapters}
+    - {title: "SECTION 'C' (Detailed Questions)", instruction: Attempt any 2 questions., type: long, count: 3, form: any, from: chapters}
+
+PST (Urdu):
+  header: {total_marks: 50, time: "2 گھنٹے"}
+  sections:
+    - {title: "حصہ الف (مختصر سوالات)", instruction: "کوئی سے پانچ سوالات کے جواب دیجیے۔", type: short, count: 8, form: any, from: all}
+    - {title: "حصہ ب (تفصیلی سوالات)", instruction: "کوئی سے دو سوالات کے جواب دیجیے۔", type: long, count: 3, form: any, from: all}
+
+Urdu:
+  header: {total_marks: 50, time: "2 گھنٹے"}
+  sections:
+    - {title: "حصہ الف (کثیر الانتخابی سوالات)", instruction: "درست جواب منتخب کیجیے۔", type: mcq, count: 10, form: any, from: chapters}
+    - {title: "حصہ ب (مختصر سوالات)", instruction: "کوئی سے پانچ سوالات کے جواب دیجیے۔", type: short, count: 8, form: any, from: chapters}
+    - {title: "حصہ ج (تشریح، مضمون اور خط)", instruction: "کوئی سے دو سوالات کے جواب دیجیے۔", type: long, count: 3, form: any, from: all}
+
+Islamiat:
+  header: {total_marks: 50, time: "2 گھنٹے"}
+  sections:
+    - {title: "حصہ الف (کثیر الانتخابی سوالات)", instruction: "درست جواب منتخب کیجیے۔", type: mcq, count: 10, form: any, from: chapters}
+    - {title: "حصہ ب (قرآنی آیات)", instruction: "درج ذیل آیات کا ترجمہ و تشریح کیجیے۔", type: short, count: 3, form: any, from: general}
+    - {title: "حصہ ج (مختصر سوالات)", instruction: "کوئی سے پانچ سوالات کے جواب دیجیے۔", type: short, count: 7, form: any, from: chapters}
+    - {title: "حصہ د (تفصیلی سوالات)", instruction: "کوئی سے دو سوالات کے جواب دیجیے۔", type: long, count: 3, form: any, from: all}
+
+Sindhi:
+  header: {total_marks: 50, time: "2 ڪلاڪ"}
+  sections:
+    - {title: "حصو الف (گهڻ جوابي سوال)", instruction: "صحيح جواب چونڊيو.", type: mcq, count: 10, form: any, from: chapters}
+    - {title: "حصو ب (مختصر سوال)", instruction: "ڪي به پنج سوال حل ڪريو.", type: short, count: 8, form: any, from: chapters}
+    - {title: "حصو ج (تفصيلي سوال)", instruction: "ڪي به ٻه سوال حل ڪريو.", type: long, count: 3, form: any, from: all}
+
+Asaan Sindhi:
+  header: {total_marks: 50, time: "2 ڪلاڪ"}
+  sections:
+    - {title: "حصو الف (خال ڀريو)", instruction: "خال ڀريو.", type: short, count: 8, form: blank, from: chapters}
+    - {title: "حصو ب (مختصر سوال)", instruction: "ڪي به پنج سوال حل ڪريو.", type: short, count: 8, form: question, from: chapters}
+    - {title: "حصو ج (لفظن جا جملا ۽ مضمون)", instruction: "ڏنل سوالن جا جواب ڏيو.", type: short, count: 3, form: question, from: general}

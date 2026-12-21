@@ -108,3 +108,18 @@ def test_swap_prefers_same_chapter_and_new_cluster(db, policy):
     assert db.get(Question, new).chapter == db.get(Question, old).chapter
     clusters = [db.get(Question, i).cluster_id for v in sel.values() for i in v]
     assert len(clusters) == len(set(clusters))
+
+
+def test_section_form_separates_blanks_from_questions(db, policy):
+    from qpg.builder import Blueprint, build
+
+    recs = [q(stem=s, chapter=1) for s in ("The capital of Sindh is ________.", "Pakistan came into being in ______.",
+                                            "The national language of Pakistan is ________.")]
+    recs += [q(stem=f"Explain the {w} of a democracy.", chapter=1) for w in ("meaning", "features", "importance")]
+    import_records(db, recs, policy)
+    hdr = {"class": "XI", "subject": "Physics"}
+    sec = {"code": "A", "title": "A", "type": "short", "count": 3, "section": "B"}
+    blanks = build(db, Blueprint(header=hdr, sections=[{**sec, "form": "blank"}]), 1).selection["A"]
+    plain = build(db, Blueprint(header=hdr, sections=[{**sec, "form": "question"}]), 1).selection["A"]
+    assert all("____" in db.get(Question, i).stem for i in blanks) and len(blanks) == 3
+    assert not any("____" in db.get(Question, i).stem for i in plain) and len(plain) == 3

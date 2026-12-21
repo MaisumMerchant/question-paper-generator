@@ -231,7 +231,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
         stop_tunnel = cf.keep(args.port, on_address)
     print(f"admin: http://{args.host}:{args.port}/admin?key={settings.admin_key()}")
-    print(f"review links use {settings.PUBLIC_URL}")
+    if not args.tunnel:
+        print(f"review links use {settings.PUBLIC_URL}")
     try:
         uvicorn.run("qpg.api:app", host=args.host, port=args.port, reload=args.reload)
     finally:

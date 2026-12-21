@@ -133,3 +133,12 @@ def test_teacher_review_link(client):
 
     client.delete(f"/links/{link['id']}")
     assert t.get(base).status_code == 404
+
+
+def test_presets_cover_every_subject_in_the_dashboard(client):
+    p = client.get("/presets").json()
+    assert {"default", "Urdu", "Sindhi", "Islamiat", "PST (English)"} <= set(p)
+    for name, preset in p.items():
+        for s in preset["sections"]:
+            assert s["type"] in ("mcq", "short", "long") and s["count"] >= 1, name
+            assert s["form"] in ("any", "question", "blank") and s["from"] in ("chapters", "general", "all"), name

@@ -12,7 +12,6 @@ import re
 import shutil
 import subprocess
 import threading
-import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -68,44 +67,37 @@ def _start_once(port: int, timeout: float) -> tuple[subprocess.Popen, str]:
     return proc, url[0]
 
 
-def start(port: int, timeout: float = 60.0, tries: int = 6) -> tuple[subprocess.Popen, str]:
-    """Start the tunnel and wait for its public address; Cloudflare's quick-tunnel
-    service sometimes refuses a request, so try a few times."""
-    for attempt in range(1, tries + 1):
-        try:
-            return _start_once(port, timeout)
-        except RuntimeError as e:
-            if attempt == tries:
-                raise
-            print(f"tunnel: attempt {attempt} failed ({e}); retrying")
-            time.sleep(10 * attempt)
-    raise AssertionError("unreachable")
-
-
 def keep(port: int, on_address: Callable[[str], None], check_every: float = 15.0) -> Callable[[], None]:
-    """Start the tunnel and restart it whenever cloudflared exits (network drop, sleep).
+    """Run the tunnel in the background: start it, and start a new one whenever
+    cloudflared exits (network drop, sleep) or Cloudflare refuses a request, waiting
+    longer between tries (up to a minute). The local server never waits for it.
     Each new address goes to `on_address`. Returns a function that stops it."""
-    proc, address = start(port)
-    on_address(address)
     stopping = threading.Event()
-    current = [proc]
+    current: list[subprocess.Popen] = []
 
-    def watch() -> None:
-        while not stopping.wait(check_every):
-            if current[0].poll() is None:
-                continue
-            print("tunnel: cloudflared stopped; starting a new one")
+    def run() -> None:
+        wait = 10.0
+        while not stopping.is_set():
             try:
-                current[0], new = start(port)
-            except RuntimeError as e:
-                print(f"tunnel: could not restart ({e}); trying again shortly")
+                proc, address = _start_once(port, timeout=60.0)
+            except (RuntimeError, OSError) as e:
+                print(f"tunnel: not up yet ({e}); trying again in {wait:.0f}s")
+                stopping.wait(wait)
+                wait = min(wait * 2, 60.0)
                 continue
-            on_address(new)
+            wait = 10.0
+            current[:] = [proc]
+            on_address(address)
+            while not stopping.wait(check_every) and proc.poll() is None:
+                pass
+            if not stopping.is_set():
+                print("tunnel: cloudflared stopped; starting a new one")
 
-    threading.Thread(target=watch, daemon=True).start()
+    threading.Thread(target=run, daemon=True).start()
 
     def stop() -> None:
         stopping.set()
-        current[0].terminate()
+        for proc in current:
+            proc.terminate()
 
     return stop

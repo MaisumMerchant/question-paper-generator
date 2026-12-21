@@ -39,14 +39,9 @@
         <div id="b-chapters" class="chapters"></div>
       </div>
       <div class="card">
-        <div class="grid">
-          <div><label>MCQs</label><input id="b-a" type="number" min="0" value="12"></div>
-          <div><label>Short questions</label><input id="b-b" type="number" min="0" value="8"></div>
-          <div><label>Long questions</label><input id="b-c" type="number" min="0" value="3"></div>
-        </div>
-        <label>Section A instruction</label><input id="b-ai" value="Choose the correct answer.">
-        <label>Section B instruction</label><input id="b-bi" value="Attempt any 5 questions. Each question carries 4 marks.">
-        <label>Section C instruction</label><input id="b-ci" value="Attempt any 2 questions.">
+        <label>Sections <span class="muted">(filled in from config/paper_presets.yaml for the subject; change freely)</span></label>
+        <div id="b-sections"></div>
+        <div class="row"><button id="b-add">+ Section</button></div>
         <div class="row" style="margin-top:12px"><button class="primary" id="b-go">Build paper</button></div>
         <div id="b-warn"></div>
       </div>
@@ -82,12 +77,13 @@
 <script src="/static/paper.js"></script>
 <script>
 let catalog = {};
+let presets = {};
 const CLASSES = ["IX", "X", "XI", "XII"];
 const entry = (klass, label) => catalog[klass]?.[label];
 const fill = (sel, vals, keep) => { const old = keep ? sel.value : ""; sel.innerHTML = vals.map(v => `<option>${esc(v)}</option>`).join(""); if (vals.includes(old)) sel.value = old; };
 
 async function start() {
-  try { catalog = await api("/catalog"); }
+  try { [catalog, presets] = await Promise.all([api("/catalog"), api("/presets")]); }
   catch (e) { if (e.status === 401) { $("#login").classList.remove("hidden"); return; } throw e; }
   $("#app").classList.remove("hidden");
   const classes = CLASSES.filter(c => catalog[c]);
@@ -120,23 +116,65 @@ function onClass() {
 }
 function onSubject() {
   const chs = entry($("#b-class").value, $("#b-subject").value)?.chapters || [];
-  $("#b-chapters").innerHTML = chs.map(c => `<label><input type="checkbox" value="${c.number}">
+  $("#b-chapters").innerHTML = chs.map(c => `<label><input type="checkbox" value="${c.number}" ${c.number === 0 ? "" : "checked"}>
     ${c.number}. ${esc(c.title || "")} <span class="muted">${c.mcq} / ${c.short} / ${c.long}</span></label>`).join("");
+  applyPreset();
 }
+
+// ---- sections (from the subject's preset) ----
+function presetFor(label) {
+  const e = entry($("#b-class").value, label);
+  const lang = { en: "English", ur: "Urdu", sd: "Sindhi" }[e?.language] || "";
+  return presets[label] || presets[`${e?.subject} (${lang})`] || presets[e?.subject] || presets.default;
+}
+function applyPreset() {
+  const p = presetFor($("#b-subject").value);
+  if (!p) return;
+  $("#b-marks").value = p.header?.total_marks ?? "";
+  $("#b-time").value = p.header?.time ?? "";
+  $("#b-sections").innerHTML = "";
+  p.sections.forEach(addSection);
+}
+const opt = (vals, v) => vals.map(([k, t]) => `<option value="${k}" ${k === v ? "selected" : ""}>${t}</option>`).join("");
+function addSection(s = {}) {
+  const row = document.createElement("div");
+  row.className = "card sec-row";
+  row.innerHTML = `
+    <div class="grid">
+      <div style="grid-column:span 2"><label>Title</label><input data-k="title" value="${esc(s.title || "")}"></div>
+      <div><label>Type</label><select data-k="type">${opt([["mcq", "MCQ"], ["short", "Short"], ["long", "Long"]], s.type || "short")}</select></div>
+      <div><label>How many</label><input data-k="count" type="number" min="1" value="${s.count || 5}"></div>
+      <div><label>Items</label><select data-k="form">${opt([["any", "Any"], ["question", "No fill-in-the-blanks"], ["blank", "Fill-in-the-blanks only"]], s.form || "any")}</select></div>
+      <div><label>From</label><select data-k="from">${opt([["chapters", "Ticked chapters"], ["general", "General (chapter 0)"], ["all", "Every chapter"]], s.from || "chapters")}</select></div>
+    </div>
+    <label>Instruction</label><input data-k="instruction" value="${esc(s.instruction || "")}">
+    <div class="row"><button data-k="remove">Remove section</button></div>`;
+  row.querySelector('[data-k="remove"]').onclick = () => row.remove();
+  $("#b-sections").appendChild(row);
+}
+$("#b-add").onclick = () => addSection();
+
 $("#b-class").onchange = onClass;
 $("#b-subject").onchange = onSubject;
 $("#b-all").onclick = () => document.querySelectorAll("#b-chapters input").forEach(i => i.checked = true);
 $("#b-none").onclick = () => document.querySelectorAll("#b-chapters input").forEach(i => i.checked = false);
 
 $("#b-go").onclick = async () => {
-  const chapters = [...document.querySelectorAll("#b-chapters input:checked")].map(i => +i.value);
-  if (!chapters.length) return alert("Tick at least one chapter.");
-  const sec = (code, title, type, count, instruction) => ({ code, title, type, count: +count, instruction, chapters });
-  const sections = [
-    sec("A", "SECTION 'A' (MCQs)", "mcq", $("#b-a").value, $("#b-ai").value),
-    sec("B", "SECTION 'B' (Short Questions)", "short", $("#b-b").value, $("#b-bi").value),
-    sec("C", "SECTION 'C' (Detailed Questions)", "long", $("#b-c").value, $("#b-ci").value),
-  ].filter(s => s.count > 0);
+  const ticked = [...document.querySelectorAll("#b-chapters input:checked")].map(i => +i.value);
+  const rows = [...document.querySelectorAll("#b-sections .sec-row")];
+  if (!rows.length) return alert("Add at least one section.");
+  const bankSection = { mcq: "A", short: "B", long: "C" };
+  const sections = rows.map((row, i) => {
+    const v = k => row.querySelector(`[data-k="${k}"]`).value;
+    const from = v("from");
+    return {
+      code: String.fromCharCode(65 + i), title: v("title"), instruction: v("instruction") || null,
+      type: v("type"), count: +v("count"), form: v("form"), section: bankSection[v("type")],
+      chapters: from === "general" ? [0] : from === "all" ? null : ticked.filter(c => c !== 0),
+    };
+  });
+  if (sections.some(s => Array.isArray(s.chapters) && !s.chapters.length))
+    return alert("Tick at least one chapter (a section takes questions from the ticked chapters).");
   const picked = entry($("#b-class").value, $("#b-subject").value);
   const blueprint = {
     language: picked.language,
