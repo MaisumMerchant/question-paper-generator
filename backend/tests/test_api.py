@@ -142,3 +142,8 @@ def test_presets_cover_every_subject_in_the_dashboard(client):
         for s in preset["sections"]:
             assert s["type"] in ("mcq", "short", "long") and s["count"] >= 1, name
             assert s["form"] in ("any", "question", "blank") and s["from"] in ("chapters", "general", "all"), name
+
+
+def test_bare_address_opens_dashboard(client):
+    r = client.get("/", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/admin"

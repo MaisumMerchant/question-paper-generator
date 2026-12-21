@@ -234,6 +234,11 @@ def health() -> dict:
     return {"ok": True}
 
 
+@app.get("/", include_in_schema=False)
+def home() -> RedirectResponse:  # the bare address opens the dashboard (which asks for the key if needed)
+    return RedirectResponse("/admin", status_code=307)
+
+
 @app.get("/admin")
 def admin_page(key: str | None = None) -> Response:
     if key is not None:  # remember the key in a cookie, then drop it from the address bar
