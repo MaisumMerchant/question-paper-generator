@@ -99,7 +99,7 @@ class PaperView {
         <h2>${esc(s.title)}</h2>
         ${s.questions.map((q, i) => `
           <div class="card q" data-id="${esc(q.id)}" data-type="${esc(q.type)}">
-            <div><span class="num">${s.type === "mcq" ? i + 1 + "." : "Q." + (i + 1)}</span>${questionHTML(q)}</div>
+            <div><span class="num">${s.type === "mcq" ? i + 1 + "." : (q.dir === "rtl" ? "سوال " + (i + 1) + ":" : "Q." + (i + 1))}</span>${questionHTML(q)}</div>
             <div class="muted" style="margin-top:6px">${meta(q)}</div>
             ${locked ? "" : `<div class="row actions">
               <button data-act="swap">Swap</button>

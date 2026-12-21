@@ -91,3 +91,25 @@ def test_urdu_renders(db, policy):
     bp["sections"] = bp["sections"][:1]
     paper, warnings = papers.create(db, bp, seed=1)
     assert not warnings and paper.latest.pages == 1
+
+
+def test_couplet_halves_side_by_side_only_in_urdu_script():
+    out = str(engine.fmt("درج ذیل شعر کی تشریح کیجیے:\n(۱) اُسی سے دور رہا ------ گئی یہ عمرِ عزیز"))
+    assert '<table class="sher"><tr><td class="sher-label">(۱)</td><td>اُسی سے دور رہا</td><td>گئی یہ عمرِ عزیز</td>' in out
+    assert "<td>" in str(engine.fmt("سارا ہے کام تیرا\tسارا ہے نام تیرا"))
+    assert "sher" not in str(engine.fmt("The cat ---- on the mat."))
+
+
+def test_urdu_paper_header_and_numbering():
+    from qpg.builder import Blueprint
+
+    bp = Blueprint.model_validate({
+        "header": {"institute": "LIFE EDUCATION CENTRE", "module": 3, "class": "XI", "subject": "Urdu",
+                   "total_marks": 50, "time": "2 گھنٹے"},
+        "language": "ur",
+        "sections": [{"code": "B", "title": "حصہ ب", "type": "short", "count": 1}],
+    })
+    head = engine.header_lines(bp)
+    assert head == {"module": "ماڈیول نمبر 3", "klass": "جماعت یازدہم — اردو", "marks": "کل نمبر: 50",
+                    "time": "کل وقت: 2 گھنٹے"}
+    assert engine.LABELS["ur"]["q"].format(n=2) == "سوال 2:"

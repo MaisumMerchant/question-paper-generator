@@ -21,8 +21,10 @@
   :lang(sd), :lang(ar) { font-family: "Noto Naskh Arabic", serif; }
 
   /* Header: centered, underlined, no rules, no name/roll box. */
-  /* The header is always English and left-to-right, even on Urdu/Sindhi papers. */
-  .head, table.meta { font-family: "Arimo", "Liberation Sans", Arial, sans-serif; line-height: 1.32; }
+  /* English papers: Arimo header. Urdu/Sindhi papers: header in the paper's script, right-to-left. */
+  .head, table.meta { line-height: 1.32; }
+  :lang(en) .head, :lang(en) table.meta, .head .inst { font-family: "Arimo", "Liberation Sans", Arial, sans-serif; }
+  :lang(ur) .head, :lang(ur) table.meta { line-height: 1.8; }
   .head { text-align: center; font-weight: 700; }
   .head .inst { font-size: 1.25rem; text-decoration: underline; }
   .head .line { text-decoration: underline; }
@@ -39,11 +41,17 @@
   table.qrow { width: 100%; border-collapse: collapse; }
   table.qrow td { padding: 0; vertical-align: top; }
   td.num { width: 2.1rem; white-space: nowrap; font-weight: 700; }
+  html[dir=rtl] .q > table.qrow > tbody > tr > td.num, html[dir=rtl] .q > table.qrow > tr > td.num { width: 3.9rem; }
   td.mk { width: 2.4rem; text-align: end; white-space: nowrap; }
 
   table.opts { width: 100%; border-collapse: collapse; table-layout: fixed; }
   table.opts td { padding: 0 0.4rem 0 0; vertical-align: top; }
   [dir=rtl] table.opts td { padding: 0 0 0 0.4rem; }
+
+  /* Couplet: the two halves side by side, each centred in its half of the line. */
+  table.sher { width: 100%; border-collapse: collapse; table-layout: fixed; margin: 0.05rem 0; }
+  table.sher td { padding: 0 0.3rem; text-align: center; vertical-align: top; }
+  table.sher td.sher-label { width: 2.2rem; text-align: start; padding: 0; }
 
   .part { margin-top: 0.05rem; }
   img.fig { display: block; max-width: 70%; max-height: 4.2cm; margin: 0.15rem 0; }
@@ -51,14 +59,14 @@
 </style>
 </head>
 <body>
-  <div class="head" lang="en" dir="ltr">
-    <div class="inst">{{ header.institute }}</div>
-    {% if header.module %}<div class="line">MODULE # {{ header.module }}</div>{% endif %}
-    <div class="line">CLASS {{ header.klass }} {{ header.subject | upper }}</div>
+  <div class="head" dir="{{ dir }}">
+    <div class="inst" lang="en" dir="ltr">{{ header.institute }}</div>
+    {% if head.module %}<div class="line">{{ head.module }}</div>{% endif %}
+    <div class="line">{{ head.klass }}</div>
   </div>
-  <table class="meta" lang="en" dir="ltr"><tr>
-    <td>{% if header.total_marks %}Total Marks: {{ header.total_marks | num }}{% endif %}</td>
-    <td class="end">{% if header.time %}Total time: {{ header.time }}{% endif %}</td>
+  <table class="meta" dir="{{ dir }}"><tr>
+    <td>{{ head.marks }}</td>
+    <td class="end">{{ head.time }}</td>
   </tr></table>
 
   {% for sec in sections %}
@@ -67,7 +75,7 @@
     {% for q in sec.questions %}
       <div class="q" lang="{{ q.language }}" dir="{{ q.dir }}">
         <table class="qrow"><tr>
-          <td class="num">{{ sec.number_prefix }}{{ loop.index }}{{ sec.number_suffix }}</td>
+          <td class="num">{{ sec.number.format(n=loop.index) }}</td>
           <td>
             <div>{{ q.stem | fmt }}</div>
             {% if q.image %}<img class="fig" src="{{ q.image }}">{% endif %}

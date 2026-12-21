@@ -37,6 +37,31 @@ FONT_SIZES = [round(MAX_PT - i * STEP_PT, 1) for i in range(int(round((MAX_PT - 
 LATIN_LABELS = ["(a)", "(b)", "(c)", "(d)", "(e)", "(f)"]
 URDU_LABELS = ["(الف)", "(ب)", "(ج)", "(د)", "(ہ)", "(و)"]
 
+# Header and numbering words per paper language. The institute name stays as written.
+LABELS = {
+    "en": {"module": "MODULE # {n}", "class": "CLASS {k} {s}", "marks": "Total Marks:", "time": "Total time:",
+           "q": "Q.{n}", "classes": {}, "subjects": {}},
+    "ur": {"module": "ماڈیول نمبر {n}", "class": "جماعت {k} — {s}", "marks": "کل نمبر:", "time": "کل وقت:",
+           "q": "سوال {n}:", "classes": {"IX": "نہم", "X": "دہم", "XI": "یازدہم", "XII": "دوازدہم"},
+           "subjects": {"Urdu": "اردو", "Islamiat": "اسلامیات", "PST": "مطالعۂ پاکستان"}},
+    "sd": {"module": "ماڊيول نمبر {n}", "class": "ڪلاس {k} — {s}", "marks": "ڪل مارڪون:", "time": "ڪل وقت:",
+           "q": "سوال {n}:", "classes": {"IX": "نائين", "X": "ڏهين", "XI": "يارهين", "XII": "ٻارهين"},
+           "subjects": {"Sindhi": "سنڌي", "Asaan Sindhi": "آسان سنڌي"}},
+}
+
+
+def header_lines(bp: Blueprint) -> dict:
+    t = LABELS.get(bp.language, LABELS["en"])
+    h = bp.header
+    subject = t["subjects"].get(h.subject, h.subject if bp.language != "en" else h.subject.upper())
+    return {
+        "module": t["module"].format(n=h.module) if h.module else None,
+        "klass": t["class"].format(k=t["classes"].get(h.klass, h.klass), s=subject),
+        "marks": f"{t['marks']} {num(h.total_marks)}" if h.total_marks else "",
+        "time": f"{t['time']} {h.time}" if h.time else "",
+    }
+
+
 _FONT_STACKS = {
     "en": '"Arimo", "Liberation Sans", Arial, sans-serif',
     "ur": '"Noto Nastaliq Urdu", "Noto Naskh Arabic", serif',
@@ -49,11 +74,29 @@ _SUP = re.compile(r"\^\{([^}]*)\}|\^(-?\w)")
 _SUB = re.compile(r"_\{([^}]*)\}|_(\w)")
 
 
-def fmt(text: str | None) -> Markup:
-    s = html.escape(text or "")
+# A couplet is stored on one line with its two halves split by "----" or a tab;
+# an optional "(۱)" / "(الف)" label may lead the line.
+_ARABIC = re.compile(r"[\u0600-\u06FF]")
+_COUPLET = re.compile(r"^(\([^)]{1,4}\)\s*)?(.+?)\s*(?:-{3,}|\t)\s*(.+)$")
+
+
+def _inline(s: str) -> str:
     s = _SUP.sub(lambda m: f"<sup>{m.group(1) or m.group(2)}</sup>", s)
-    s = _SUB.sub(lambda m: f"<sub>{m.group(1) or m.group(2)}</sub>", s)
-    return Markup(s.replace("\n", "<br>"))
+    return _SUB.sub(lambda m: f"<sub>{m.group(1) or m.group(2)}</sub>", s)
+
+
+def fmt(text: str | None) -> Markup:
+    out: list[str] = []
+    for line in html.escape(text or "").split("\n"):
+        m = _COUPLET.match(line.strip()) if _ARABIC.search(line) else None  # "----" is a blank in English
+        if m:
+            label = f'<td class="sher-label">{m.group(1).strip()}</td>' if m.group(1) else ""
+            out.append(f'<table class="sher"><tr>{label}<td>{_inline(m.group(2))}</td>'
+                       f"<td>{_inline(m.group(3))}</td></tr></table>")
+        else:
+            out.append(_inline(line) + "<br>")
+    html_out = "".join(out)
+    return Markup(html_out[:-4] if html_out.endswith("<br>") else html_out)
 
 
 def num(x: float | int | None) -> str:
@@ -91,7 +134,7 @@ def _sections(bp: Blueprint, selection: dict[str, list[str]], questions: dict[st
         qs = []
         for qid in selection.get(spec.code, []):
             q = questions[qid]
-            labels = URDU_LABELS if q.language == "ur" else LATIN_LABELS
+            labels = URDU_LABELS if q.language in RTL_LANGUAGES else LATIN_LABELS
             qs.append(
                 {
                     "language": q.language,
@@ -110,8 +153,7 @@ def _sections(bp: Blueprint, selection: dict[str, list[str]], questions: dict[st
                 "questions": qs,
                 # Per-question marks only when they differ inside the section.
                 "show_marks": spec.type != "mcq" and len(marks) > 1,
-                "number_prefix": "" if spec.type == "mcq" else "Q.",
-                "number_suffix": "." if spec.type == "mcq" else "",
+                "number": "{n}." if spec.type == "mcq" else LABELS.get(bp.language, LABELS["en"])["q"],
             }
         )
     return out
@@ -123,6 +165,7 @@ def to_html(bp: Blueprint, selection: dict[str, list[str]], questions: dict[str,
         lang=lang,
         dir="rtl" if lang in RTL_LANGUAGES else "ltr",
         header=bp.header,
+        head=header_lines(bp),
         sections=_sections(bp, selection, questions),
         font_pt=font_pt,
         font_stack=_FONT_STACKS.get(lang, _FONT_STACKS["en"]),
