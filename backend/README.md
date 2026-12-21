@@ -29,7 +29,7 @@ uv run qpg serve --tunnel                          # same, reachable from phones
 | `QPG_DATABASE_URL` | `sqlite:///backend/qpg.db` | Use a Postgres/Supabase URL in production |
 | `QPG_STORAGE_DIR` | `backend/storage` | Rendered PDFs, and question images (`image` paths are relative to it) |
 | `QPG_EDITIONS_FILE` | `config/subject_editions.yaml` | New-book cutoff year (per subject if needed) |
-| `QPG_PRESETS_FILE` | `config/paper_presets.yaml` | Sections the dashboard fills in per subject (read on every request: edit and reload) |
+| `QPG_PRESETS_FILE` | `config/paper_presets.yaml` | The layout a new paper starts with, per subject (read on every new paper). "Use this layout for new papers" in the editor saves one in the database, which wins over the file |
 | `QPG_GTK_BIN` | `C:\msys64\ucrt64\bin` | Pango DLLs on Windows |
 | `QPG_PUBLIC_URL` | `http://127.0.0.1:8000` | Address teachers open; review links are built on it |
 | `QPG_ARCHIVE_DIR` | `storage/approved` | Approved papers' final PDFs, in class folders |
@@ -53,9 +53,9 @@ uv run qpg serve --tunnel                          # same, reachable from phones
 
    Normalization unifies Arabic and Urdu letter forms (yeh, kaf, heh), strips diacritics, and converts Urdu digits. Similarity is a TF-IDF cosine over character n-grams with IDF from the pool, so shared exam boilerplate ("with the help of a neat labelled diagram") does not make different questions look alike. The thresholds sit above the blueprint's 0.78 / 0.90 because n-grams score same-frame questions higher than semantic embeddings would. A multilingual embedding backend (pgvector) can replace the n-grams later under the same rules.
 
-**Build** (`builder.py`). A blueprint ([example](examples/blueprint-xi-physics.yaml)) lists sections by type, count and chapters. The builder takes only approved questions, at most one per cluster in the whole paper, visits chapters round-robin, and favours questions seen in more and more recent exams. The seed makes it reproducible. A section can also set `form` (`question`: no fill-in-the-blanks, `blank`: only those, `any`) and `max_chars` (leave out longer items, e.g. whole cloze passages). `swap` replaces one question, preferring the same chapter and an unused cluster.
+**Build** (`builder.py`). A blueprint ([example](examples/blueprint-xi-physics.yaml)) lists sections: type, `count` printed, `attempt` (students answer any N), `marks_each`, `parts` (that many bank questions printed as one numbered question, (a), (b)…), `compulsory` question ids, and where questions come from (`source`: the paper's chapters, chapter 0 "General", or all). Titles ("SECTION 'B' (Short Questions) (24 Marks)"), instructions ("Attempt any 6 questions. Each question carries 4 marks.") and the header's total are written from these in the paper's language (`wording.py`) unless a section sets its own. `fit_selection` applies a changed layout to a paper: questions already chosen stay, a grown section is topped up without repeating a cluster, a shrunk one loses questions from the end. The builder takes only approved questions, at most one per cluster in the whole paper, visits chapters round-robin, and favours questions seen in more and more recent exams. The seed makes it reproducible. A section can also set `form` (`question`: no fill-in-the-blanks, `blank`: only those, `any`) and `max_chars` (leave out longer items, e.g. whole cloze passages). `swap` replaces one question, preferring the same chapter and an unused cluster.
 
-**Render** (`render/`). One locked template: centered underlined header, Total Marks left and Total time right, no rules, no name box, no footers. Questions never split across pages, and nothing forces Section B onto page 2. The engine binary-searches font sizes from 11.8pt down to 10pt for the largest that fits `target_pages`. If 10pt still overflows, a compact layout (tighter line spacing, more MCQ options per row) is tried; only if that overflows too is the paper rendered on more pages and flagged `overflow`. The build adds a note when the last page is under 65% full at 11.8pt, or the paper fits on fewer pages than asked. Urdu and Sindhi papers print their header, totals, question numbers (سوال 1:) and options (الف/ب/ج/د) in their own language; a couplet (two halves split by `---` or a tab) prints as a centred two-column line. Fonts are bundled: Arimo (English), Noto Nastaliq Urdu, Noto Naskh Arabic (Sindhi, Arabic). Markup in question text: `x^2`, `x^{-1}`, `H_2O`, `H_{2}SO_{4}`.
+**Render** (`render/`). One locked template: centered underlined header, Total Marks left and Total time right, no rules, no name box, no footers. Questions never split across pages, and nothing forces Section B onto page 2. The engine binary-searches font sizes from 14pt down to 10pt for the largest that fits `target_pages`; if the last page is still under 90% full, the space between questions widens (up to a limit) to fill it. If 10pt still overflows, a compact layout (tighter line spacing, more MCQ options per row) is tried; only if that overflows too is the paper rendered on more pages and flagged `overflow`. The paper carries a note when the last page is under 65% full at 14pt, the paper fits on fewer pages than asked, or the bank is short of questions for a section. Urdu and Sindhi papers print their header, totals, question numbers (سوال 1:) and options (الف/ب/ج/د) in their own language; a couplet (two halves split by `---` or a tab) prints as a centred two-column line. Fonts are bundled: Arimo (English), Noto Nastaliq Urdu, Noto Naskh Arabic (Sindhi, Arabic). Markup in question text: `x^2`, `x^{-1}`, `H_2O`, `H_{2}SO_{4}`.
 
 **Print** (`render/impose.py`). Each A4 page becomes an A4 landscape sheet with the page twice, side by side: `[P1 | P1]`, `[P2 | P2]`. Cut down the middle.
 
@@ -63,14 +63,14 @@ Every render is a new `PaperVersion`, with both PDFs stored under `storage/paper
 
 ## Dashboard and review links
 
-- `/admin` is the dashboard. Open the address `qpg serve` prints once; the key is then kept in a cookie.
-  - **Build:** pick class, subject, module and chapters; the sections are filled in from `config/paper_presets.yaml` (by "<class> <subject>", "<subject> (<language>)", "<subject>", then "default") and can be changed, added or removed. A section takes questions from the ticked chapters, from chapter 0 "General" (essays, letters, unplaced past-paper questions) or from every chapter.
-  - **Papers:** each paper's pages, PDFs and history. Create a review link per teacher, then "Send on WhatsApp" opens WhatsApp with the message ready.
-  - **Flagged:** approve, edit, attach a figure or reject questions held out of papers; filter by class and subject (with counts).
-  - The top line shows the address review links use, and warns while the tunnel is down.
-- `/r/<link>` is a teacher's page: no login, made for phones.
-  - It shows the paper's pages as images.
-  - Per question: swap (choose from same-chapter questions that duplicate nothing in the paper, or "pick one for me"), fix a typo, write their own question, or add a photo. Then approve.
+- `/admin` is the dashboard, made for phones and computers. Open the address `qpg serve` prints once (or paste the key from `storage/admin-key.txt`); the key is then kept in a cookie.
+  - **Papers:** the list, and **New paper**: pick class, subject and chapters; the paper is made from the subject's default layout and opens in the editor.
+  - **Check questions:** flagged questions one at a time: use it, fix it, add its picture, skip, or never use it. Filter by class and subject.
+  - The top line says whether teachers can open links (the tunnel is up).
+- The **editor** (`web/paper.js`) is the same for the admin and for a teacher's link `/r/<link>` (no login):
+  - The paper is drawn as it prints, Urdu and Sindhi in their own fonts. Tap the header (pages, module, time, total, chapters), a section (questions on the paper, students answer, marks each, parts, name, instruction, kind, source, fill-in-the-blanks) or a question (change it, fix it, write your own, add a picture, compulsory, move, remove). "+ Add a section" adds one.
+  - The bottom bar shows the marks (red when the sections don't add up to the printed total) and pages, the PDFs, and Approve.
+  - **More** lists every version; "Go back to this" restores an earlier one. The admin also gets "Send to a teacher" (link + WhatsApp button) and "Use this layout for new papers of this subject".
 - Every change re-renders both PDFs as a new version, noted with who made it. Text, status and figure edits to bank questions are logged in `question_edits`.
   - Typo fixes keep the question's original hashes, so re-importing the source merges into the fixed row instead of bringing the typo back.
 - Approval locks the paper and copies its final PDFs to `QPG_ARCHIVE_DIR/<class>/`.
@@ -90,12 +90,15 @@ Admin routes need the `X-Admin-Key` header, or the dashboard's cookie.
 | POST | `/questions/import` | list of question records → import report |
 | GET | `/questions` | filter by `klass`, `subject`, `language`, `chapter`, `status`; `limit`, `offset` → `{total, items}` |
 | GET | `/questions/stats` | counts per class / subject / type / status |
-| GET | `/presets` | the section presets from `QPG_PRESETS_FILE` |
 | GET | `/status` | `{public_url, local_only}`: the address review links use |
 | GET | `/catalog` | class → subject → language and chapters with approved counts per type (a subject in two languages is listed as e.g. "PST (Urdu)") |
 | PATCH | `/questions/{id}` | fix `stem` / `options`, set `status` (approved, flagged, rejected) |
 | POST | `/questions/{id}/image` | attach a figure (multipart `file`) |
 | GET, POST | `/papers` | list; `{blueprint, seed?}` → build + render |
+| POST | `/papers/new` | `{class, subject, language, chapters?, module?}` → a paper in the subject's default layout |
+| POST | `/papers/{id}/layout` | any of `{header, target_pages, chapters, sections}` → new version, chosen questions kept |
+| POST | `/papers/{id}/remove`, `/compulsory`, `/move`, `/restore` | `{question_id}`, `{question_id, on}`, `{question_id, step}`, `{number}` → new version |
+| POST | `/papers/{id}/save-default` | this paper's layout becomes its class and subject's default |
 | GET | `/papers/{id}` | versions, fit details, sections with question text |
 | GET | `/papers/{id}/candidates/{qid}` | possible replacements, same chapter first |
 | POST | `/papers/{id}/swap` | `{question_id, replacement_id?}` → new version |
@@ -105,7 +108,7 @@ Admin routes need the `X-Admin-Key` header, or the dashboard's cookie.
 | GET, POST | `/papers/{id}/links` | review links; `{teacher}` → link with its WhatsApp share URL |
 | DELETE | `/links/{id}` | revoke a link |
 
-A review link reaches the same paper actions at `/r/<link>/api` (`/candidates/{qid}`, `/swap`, `/edit`, `/own`, `/image`, `/approve`, PDFs, pages), and nothing else.
+A review link reaches the same paper actions at `/r/<link>/api` (`/candidates/{qid}`, `/swap`, `/edit`, `/own`, `/image`, `/layout`, `/remove`, `/compulsory`, `/move`, `/restore`, `/approve`, PDFs, pages), and nothing else.
 
 ## Getting questions in (`qpg sources`)
 

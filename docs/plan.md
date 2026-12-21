@@ -9,7 +9,7 @@ Follows [blueprint.html](blueprint.html) (Exam Paper Pipeline & Architecture Blu
   - Every question is tagged with its chapter from the book's contents pages.
 - Dedup: exact repeats merge their years; same-template and loose variants share a cluster; a paper uses at most one question per cluster.
 - Paper builder: chapter round-robin, weighted by how often and how recently a question appeared.
-- Renderer: LIFE EDUCATION CENTRE house style, auto-fit 11.8pt → 10pt into the target pages, 2-up [1|1] [2|2] print PDF.
+- Renderer: LIFE EDUCATION CENTRE house style, auto-fit 14pt → 10pt into the target pages (then wider spacing to fill the last page), 2-up [1|1] [2|2] print PDF.
   - If even 10pt is too long, a compact layout (tighter spacing, more options per row) is tried before a third page.
   - The build tells you when the last page is under 65% full at the largest font, or the paper fits on fewer pages than asked.
 - Differences from the blueprint:
@@ -18,24 +18,25 @@ Follows [blueprint.html](blueprint.html) (Exam Paper Pipeline & Architecture Blu
 
 ## Phase 2: teacher review links and admin dashboard (built)
 
-Teacher review link (no login, opens in WhatsApp's in-app browser):
-- Signed link per paper and teacher. It can be revoked, and it stops editing once the paper is approved.
-- Page images of the paper, so phones that can't show PDFs inline still see the exact layout.
-- Per question:
-  - Swap: pick from same-chapter questions that are not duplicates of anything already in the paper.
-  - Fix a typo inline: the fix goes into the bank, so every later paper gets it.
-  - Replace with your own text, or attach a photo or diagram.
-- Every change re-renders both PDFs as a new version and is logged with the teacher's name. Old versions are kept.
-- Approve: locks the paper and copies the final review and 2-up print PDFs into the archive folder, `IX/ X/ XI/ XII/`.
+One editor for the admin and for teachers (no login on a teacher's signed link; opens in WhatsApp's browser):
+- The paper is drawn as it prints. Tap the header, a section or a question to change it:
+  - Section: questions on the paper, "attempt any N", marks each, parts (a)/(b), name, instruction (written for you
+    from the numbers, in the paper's language, or your own), kind, chapters or General, fill-in-the-blanks.
+  - Question: change it (same chapter first, never a duplicate of one in the paper), fix a mistake (kept in the bank
+    for later papers), write your own, add a picture, make it compulsory, move, remove.
+  - Add or remove sections; change pages, module, time, total and chapters.
+- Every change keeps the questions already chosen, re-renders both PDFs as a new version and is logged with who made it.
+  Any earlier version can be brought back.
+- Approve locks the paper and copies the final review and 2-up print PDFs into the archive's class folder.
+- A link is signed per paper and teacher, can be stopped, and stops editing once the paper is approved.
 
-Admin dashboard (for you):
-- Build a paper: class, subject, module, chapters, and a list of sections filled in from the subject's preset
-  (config/paper_presets.yaml; per class where needed, e.g. "XI Islamiat"). Each section: type, how many,
-  items (any / no fill-in-the-blanks / fill-in-the-blanks only), from (ticked chapters / General / every chapter).
-- Papers list: versions, status, PDFs, and "create review link" with a WhatsApp share button.
-- Flagged queue: questions waiting for review (missing figure, reading passage, chapter mismatch). Approve, edit, attach a figure, or reject.
-  Filters list every class and subject that has flagged questions, with counts.
-- The top line shows the address review links use, or warns while the tunnel is down.
+Admin dashboard:
+- Papers list and New paper (class, subject, chapters): the paper starts from the subject's default layout.
+  Defaults: config/paper_presets.yaml (default paper: 10 MCQs × 1, any 6 of 8 short × 4, any 2 of 3 long × 8 = 50),
+  or a paper's layout saved with "Use this layout for new papers of this subject".
+- Send to a teacher: a link and a WhatsApp button.
+- Check questions: flagged questions one at a time (use, fix, add picture, skip, never use).
+- The top line says whether teachers can open links.
 
 Frontend: plain HTML pages served by the FastAPI app instead of a separate Next.js/React app. There's no build step, it's one deployable, and it's light on phones.
 
@@ -51,7 +52,12 @@ This PC, through a Cloudflare quick tunnel: `uv run qpg serve --tunnel`. It's fr
 - We request the tunnel ourselves and run cloudflared with it: one of Cloudflare's two addresses for the tunnel
   service doesn't answer from this network, and cloudflared's own request kept timing out on it.
 
-Later, if needed: a named tunnel with a fixed address, or hosting on Render with Supabase.
+When it needs to be always on (and for the WhatsApp bot, which needs a fixed address):
+- This PC with a named Cloudflare tunnel: a domain (about $10 a year) gives a fixed address; the PC must stay on.
+- Oracle Cloud "Always Free" VM: free and always on; sign-up asks for a card for verification.
+- A small paid server (Hetzner, DigitalOcean): about $4–6 a month, the simplest dependable option.
+- Not GitHub Pages: it serves only fixed files, and this app runs Python, a database and PDF rendering.
+- Not Render's free plan: it sleeps when idle and loses saved files without an outside database.
 
 ## Urdu, Islamiat, Sindhi (in the bank)
 
@@ -89,9 +95,16 @@ Later, if needed: a named tunnel with a fixed address, or hosting on Render with
 | 10 | English book exercises carried classroom wording ("work in pairs… share with your partner") | 110 reworded, 44 oral/group-only tasks rejected |
 | 11 | Long cloze passages made English papers spill onto a third page | Grammar section capped at 600 characters per item |
 | 12 | Browsers kept old copies of the dashboard and review page after updates | Pages and scripts sent with `Cache-Control: no-cache` |
-| 13 | With the default 12 / 8 / 3, many science papers leave page 2 20–45% empty | Open: counts depend on the marks scheme; the build says so. Raise counts in the preset or per paper |
+| 13 | With the default 12 / 8 / 3, many science papers left page 2 20–45% empty | Fixed: font grows up to 14pt and spacing widens; new default 10 / any 6 of 8 / any 2 of 3. Most papers now fill 70–100% of page 2 |
+| 15 | X PST (Urdu), XI Islamiat and XII PST fill only one page (small banks) | Open: the paper says so; set Pages to 1 or add questions |
+| 16 | Paper structure was fixed per preset; no "attempt any", marks, compulsory or parts | Fixed: everything is editable on the paper, by the admin and by teachers |
 | 14 | "General" (chapter 0) still holds some couplets and passages that belong to a lesson | Open: placement only matches titles and close text; a teacher can still pick them |
 
 ## Phase 3: WhatsApp bot (later, decided 2026-12-21)
+
+Meta's WhatsApp Cloud API has no monthly fee: replies within 24 hours of a teacher's message are free; messages the bot
+starts (e.g. "your paper was approved") are charged per message. It needs a Meta Business account, a phone number not
+on the WhatsApp app, and a fixed, always-on HTTPS address (see Hosting). Unofficial WhatsApp Web libraries break
+WhatsApp's terms and risk a ban.
 
 A webhook on the same API. A teacher messages "XI Physics Module 3", gets the review PDF plus the Phase 2 link, and is notified when the print PDFs are archived.
